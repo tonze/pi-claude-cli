@@ -22,8 +22,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AuthCheck } from "@earendil-works/pi-ai";
 import {
-  claudeCommand,
-  claudeConfigEnvironment,
+  installationSnapshot,
   claudeInstallationKey,
   withoutSubscriptionOverrides,
 } from "./subscription-env.ts";
@@ -81,14 +80,17 @@ export function parseCliAuthStatus(stdout: string): CliAuthStatus {
  */
 export function probeCliAuthStatus(
   signal?: AbortSignal,
-  env = providerEnv(),
+  snapshot = installationSnapshot(),
 ): Promise<CliAuthStatus> {
   return new Promise((resolve, reject) => {
     execFile(
-      claudeCommand(env),
+      snapshot.PI_CLAUDE_CLI_COMMAND,
       ["auth", "status"],
       {
-        env: { ...withoutSubscriptionOverrides(env), ...claudeConfigEnvironment(env) },
+        env: {
+          ...withoutSubscriptionOverrides(process.env),
+          CLAUDE_CONFIG_DIR: snapshot.CLAUDE_CONFIG_DIR,
+        },
         timeout: AUTH_STATUS_TIMEOUT_MILLIS,
         killSignal: "SIGKILL",
         ...(signal === undefined ? {} : { signal }),
@@ -108,7 +110,7 @@ export function probeCliAuthStatus(
   });
 }
 
-/** `$XDG_STATE_HOME/pi-claude-cli/auth-status.json`, or under `~/.local/state`. */
+/** `$XDG_STATE_HOME/pi-claude-cli/v2/auth-status.json`, or under `~/.local/state`. */
 export function defaultCliAuthStatusFile(
   env: Readonly<Record<string, string | undefined>> = providerEnv(),
 ): string {
@@ -122,6 +124,8 @@ export function defaultCliAuthStatusFile(
   return join(
     state !== undefined && state.length > 0 ? state : join(homedir(), ".local", "state"),
     "pi-claude-cli",
+    // Legacy entries did not distinguish inherited config directories.
+    "v2",
     name,
   );
 }

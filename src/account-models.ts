@@ -225,6 +225,8 @@ export type ModelRefreshContext = Pick<
 
 /** What a refresh asks the installed CLI. */
 export interface AccountModelsProbe {
+  /** Installation id for persisted model lists. */
+  readonly installation?: string;
   /** The CLI's version, or undefined when there is no usable CLI. */
   readonly version: (signal: AbortSignal) => Promise<string | undefined>;
   /** The models the account offers, as the CLI reports them. */
@@ -254,14 +256,16 @@ export function createModelRefresh(
   now: () => number = Date.now,
 ): (context: ModelRefreshContext) => Promise<ProviderModel[]> {
   return async (context) => {
-    const stored = providerModelsFromStore(catalogue, context.stored);
+    const saved =
+      context.stored?.etag?.split("@")[1] === probe.installation ? context.stored : undefined;
+    const stored = providerModelsFromStore(catalogue, saved);
     const fallback = stored ?? builtinProviderModels(catalogue);
     if (!context.allowNetwork) return fallback;
     try {
       const version = await probe.version(context.signal);
       // No CLI to ask; a call would report the missing CLI itself.
       if (version === undefined) return fallback;
-      const tag = cliVersionTag(version);
+      const tag = cliVersionTag(version) + (probe.installation ? `@${probe.installation}` : "");
       if (
         stored !== undefined &&
         context.force !== true &&

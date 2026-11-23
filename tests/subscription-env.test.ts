@@ -23,9 +23,9 @@ describe("the Claude Code installation", () => {
 
   it("keeps another installation's login status in its own file", () => {
     const state = { XDG_STATE_HOME: "/state" };
-    expect(defaultCliAuthStatusFile(state)).toBe("/state/pi-claude-cli/auth-status.json");
+    expect(defaultCliAuthStatusFile(state)).toBe("/state/pi-claude-cli/v2/auth-status.json");
     const other = defaultCliAuthStatusFile({ ...state, PI_CLAUDE_CLI_CONFIG_DIR: "/cfg" });
-    expect(other).toMatch(/^\/state\/pi-claude-cli\/auth-status-[0-9a-f]{12}\.json$/);
+    expect(other).toMatch(/^\/state\/pi-claude-cli\/v2\/auth-status-[0-9a-f]{12}\.json$/);
     expect(defaultCliAuthStatusFile({ ...state, PI_CLAUDE_CLI_COMMAND: "/opt/claude" })).not.toBe(
       other,
     );

@@ -24,7 +24,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { providerEnv } from "./provider-env.ts";
 import {
-  claudeCommand,
+  installationSnapshot,
   claudeConfigEnvironment,
   claudeInstallationKey,
   withoutSubscriptionOverrides,
@@ -114,16 +114,18 @@ export function parseCliReleaseChannel(settingsText: string | undefined): CliRel
 export function claudeSettingsFile(
   env: Readonly<Record<string, string | undefined>> = providerEnv(),
 ): string {
-  const configured = { ...env, ...claudeConfigEnvironment(env) }.CLAUDE_CONFIG_DIR?.trim();
+  const configured = { ...env, ...claudeConfigEnvironment(env) }.CLAUDE_CONFIG_DIR;
   const directory =
     configured !== undefined && configured.length > 0 ? configured : join(homedir(), ".claude");
   return join(directory, "settings.json");
 }
 
 /** The environment a launch gives the CLI: subscription login, same installation. */
-const cliEnvironment = (): Record<string, string | undefined> => ({
-  ...withoutSubscriptionOverrides(providerEnv()),
-  ...claudeConfigEnvironment(),
+const cliEnvironment = (
+  snapshot: ReturnType<typeof installationSnapshot>,
+): Record<string, string | undefined> => ({
+  ...withoutSubscriptionOverrides(process.env),
+  CLAUDE_CONFIG_DIR: snapshot.CLAUDE_CONFIG_DIR,
 });
 
 /**
@@ -132,13 +134,16 @@ const cliEnvironment = (): Record<string, string | undefined> => ({
  * @returns Undefined when there is no CLI or its output has no version.
  *   Rejects only when `signal` aborts.
  */
-export function probeInstalledCliVersion(signal?: AbortSignal): Promise<string | undefined> {
+export function probeInstalledCliVersion(
+  signal?: AbortSignal,
+  snapshot = installationSnapshot(),
+): Promise<string | undefined> {
   return new Promise((resolve, reject) => {
     execFile(
-      claudeCommand(),
+      snapshot.PI_CLAUDE_CLI_COMMAND,
       ["--version"],
       {
-        env: cliEnvironment(),
+        env: cliEnvironment(snapshot),
         timeout: VERSION_TIMEOUT_MILLIS,
         killSignal: "SIGKILL",
         ...(signal === undefined ? {} : { signal }),
@@ -181,13 +186,16 @@ export interface CliUpdateResult {
 }
 
 /** Run `claude update` with the environment a launch gives the CLI. */
-export function runCliUpdate(signal?: AbortSignal): Promise<CliUpdateResult> {
+export function runCliUpdate(
+  signal?: AbortSignal,
+  snapshot = installationSnapshot(),
+): Promise<CliUpdateResult> {
   return new Promise((resolve) => {
     execFile(
-      claudeCommand(),
+      snapshot.PI_CLAUDE_CLI_COMMAND,
       ["update"],
       {
-        env: cliEnvironment(),
+        env: cliEnvironment(snapshot),
         timeout: UPDATE_TIMEOUT_MILLIS,
         killSignal: "SIGKILL",
         ...(signal === undefined ? {} : { signal }),
@@ -204,7 +212,7 @@ export function runCliUpdate(signal?: AbortSignal): Promise<CliUpdateResult> {
   });
 }
 
-/** `$XDG_STATE_HOME/pi-claude-cli/cli-update.json`, or under `~/.local/state`. */
+/** `$XDG_STATE_HOME/pi-claude-cli/v2/cli-update.json`, or under `~/.local/state`. */
 export function defaultCliUpdateFile(
   env: Readonly<Record<string, string | undefined>> = providerEnv(),
 ): string {
@@ -218,6 +226,7 @@ export function defaultCliUpdateFile(
   return join(
     state !== undefined && state.length > 0 ? state : join(homedir(), ".local", "state"),
     "pi-claude-cli",
+    "v2",
     name,
   );
 }
@@ -279,10 +288,10 @@ export interface CliUpdateProbes {
 }
 
 /** The default probes: the installed CLI, the npm registry, the CLI's settings. */
-export const defaultCliUpdateProbes = (): CliUpdateProbes => ({
-  installedVersion: probeInstalledCliVersion,
+export const defaultCliUpdateProbes = (snapshot = installationSnapshot()): CliUpdateProbes => ({
+  installedVersion: (signal) => probeInstalledCliVersion(signal, snapshot),
   publishedVersions: fetchPublishedCliVersions,
-  settings: () => readFile(claudeSettingsFile(), "utf8").catch(() => undefined),
+  settings: () => readFile(claudeSettingsFile(snapshot), "utf8").catch(() => undefined),
 });
 
 /** The update check, served from the store and kept current. */

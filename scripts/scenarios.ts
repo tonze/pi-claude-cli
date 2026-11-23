@@ -124,6 +124,7 @@ const SCENARIOS: ReadonlyArray<Scenario> = [
     "two sessions switch installation, including a parked tool handoff",
     [
       [...span("ClaudeCli.spawn"), ...count(5)],
+      [...span("ClaudeCli.checkVersion", "version=9.9.9"), ...count(3)],
       [...episode("mode=turn"), ...count(1)],
       [...episode("spawnReason=signature.configDir"), ...count(3)],
       [...episode("mode=handoff"), ...count(0)],

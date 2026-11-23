@@ -14,11 +14,7 @@
 import { type Cause, Duration, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { CliAccountModel } from "./account-models.ts";
-import {
-  claudeCommand,
-  claudeConfigEnvironment,
-  SUBSCRIPTION_OVERRIDE_ENV_VARS,
-} from "./subscription-env.ts";
+import { installationSnapshot, SUBSCRIPTION_OVERRIDE_ENV_VARS } from "./subscription-env.ts";
 import { parseCliVersion } from "./cli-requirements.ts";
 import { nodeChildProcessSpawnerLayer } from "./node-platform.ts";
 import { tracingLayer } from "./tracing.ts";
@@ -55,13 +51,15 @@ const PROBE_ARGUMENTS: ReadonlyArray<string> = [
  * here: it turns off feature-flag fetching, and without the flags the CLI
  * reports a shorter list (4 models instead of 11 on claude 2.1.292).
  */
-export const probeEnvironment = (): Record<string, string | undefined> => ({
+export const probeEnvironment = (
+  env = installationSnapshot(),
+): Record<string, string | undefined> => ({
   CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
   CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
   ENABLE_CLAUDEAI_MCP_SERVERS: "false",
   DISABLE_AUTOUPDATER: "1",
   ...Object.fromEntries(SUBSCRIPTION_OVERRIDE_ENV_VARS.map((name) => [name, undefined])),
-  ...claudeConfigEnvironment(),
+  CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR,
 });
 
 const InitializeResponse = Schema.fromJsonString(
@@ -119,14 +117,14 @@ export const initializeRequestLine = (): string =>
  *   falls back to the list it already has.
  */
 export const requestAccountModels = Effect.fn("ModelProbe.requestAccountModels", { root: true })(
-  function* () {
+  function* (env = installationSnapshot()) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const outbound = yield* Queue.unbounded<string, Cause.Done>();
     const answer = Effect.gen(function* () {
       const handle = yield* spawner.spawn(
-        ChildProcess.make(claudeCommand(), PROBE_ARGUMENTS, {
+        ChildProcess.make(env.PI_CLAUDE_CLI_COMMAND, PROBE_ARGUMENTS, {
           extendEnv: true,
-          env: probeEnvironment(),
+          env: probeEnvironment(env),
           stdin: Stream.fromQueue(outbound).pipe(Stream.encodeText),
           // Its own process group, killed as one when the scope closes.
           detached: true,
@@ -166,13 +164,13 @@ const VERSION_TIMEOUT = Duration.seconds(5);
  */
 export const requestCliVersion = Effect.fn("ModelProbe.requestCliVersion", {
   root: true,
-})(function* () {
+})(function* (env = installationSnapshot()) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const version = yield* spawner
     .string(
-      ChildProcess.make(claudeCommand(), ["--version"], {
+      ChildProcess.make(env.PI_CLAUDE_CLI_COMMAND, ["--version"], {
         extendEnv: true,
-        env: claudeConfigEnvironment(),
+        env: { CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR },
         stdin: "ignore",
         detached: false,
         killSignal: "SIGKILL",
@@ -192,9 +190,12 @@ export const requestCliVersion = Effect.fn("ModelProbe.requestCliVersion", {
 const probeLayer = Layer.merge(nodeChildProcessSpawnerLayer, tracingLayer);
 
 /** The installed CLI's version, for `index.ts`; undefined when there is none. */
-export const probeCliVersion = (signal: AbortSignal): Promise<string | undefined> =>
+export const probeCliVersion = (
+  signal: AbortSignal,
+  env = installationSnapshot(),
+): Promise<string | undefined> =>
   Effect.runPromise(
-    requestCliVersion().pipe(Effect.map(Option.getOrUndefined), Effect.provide(probeLayer)),
+    requestCliVersion(env).pipe(Effect.map(Option.getOrUndefined), Effect.provide(probeLayer)),
     { signal },
   );
 
@@ -202,7 +203,10 @@ export const probeCliVersion = (signal: AbortSignal): Promise<string | undefined
  * The boundary with `index.ts`: no Effect types. Aborting `signal` ends the
  * probe and its process.
  */
-export const probeAccountModels = (signal: AbortSignal): Promise<ReadonlyArray<CliAccountModel>> =>
-  Effect.runPromise(requestAccountModels().pipe(Effect.provide(probeLayer)), {
+export const probeAccountModels = (
+  signal: AbortSignal,
+  env = installationSnapshot(),
+): Promise<ReadonlyArray<CliAccountModel>> =>
+  Effect.runPromise(requestAccountModels(env).pipe(Effect.provide(probeLayer)), {
     signal,
   });

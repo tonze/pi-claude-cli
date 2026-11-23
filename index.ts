@@ -10,6 +10,7 @@
  * start about 135 ms and 60 MB, used or not.
  */
 
+import { createHash } from "node:crypto";
 import * as piAi from "@earendil-works/pi-ai";
 import {
   type Api,
@@ -36,7 +37,6 @@ import {
   providerAuthCheck,
 } from "./src/cli-auth.ts";
 import {
-  type CliUpdateChecker,
   createCliUpdateChecker,
   defaultCliUpdateFile,
   defaultCliUpdateProbes,
@@ -46,8 +46,13 @@ import {
   runCliUpdate,
 } from "./src/cli-update.ts";
 import { createEventBridge } from "./src/event-bridge.ts";
-import { claudeConfigEnvironment } from "./src/subscription-env.ts";
-import { resolveProviderSettings } from "./src/provider-env.ts";
+import { claudeInstallationKey, installationSnapshot } from "./src/subscription-env.ts";
+import {
+  AUTH_RESOLVED,
+  rememberProviderSettings,
+  requestEnvironment,
+  resolveProviderSettings,
+} from "./src/provider-env.ts";
 import { rewriteOverflowMessage } from "./src/overflow.ts";
 import type { ProviderRuntime } from "./src/provider-runtime.ts";
 import { endStreamWithError } from "./src/terminal-event.ts";
@@ -74,25 +79,12 @@ const authCaches = new Map<string, CliAuthStatusCache>();
  * once per session (sub-agents included), and each would otherwise read the
  * file and launch `claude auth status` again.
  */
-function cliAuthStatus(env: Record<string, string | undefined>): CliAuthStatusCache {
-  // Pin the selection for the asynchronous probe as well as its cache file.
-  const snapshot = {
-    XDG_STATE_HOME: env.XDG_STATE_HOME,
-    PI_CLAUDE_CLI_COMMAND: env.PI_CLAUDE_CLI_COMMAND,
-    CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR,
-    ...claudeConfigEnvironment(env),
-  };
+function cliAuthStatus(snapshot: ReturnType<typeof installationSnapshot>): CliAuthStatusCache {
   const path = defaultCliAuthStatusFile(snapshot);
   let cache = authCaches.get(path);
   if (!cache) {
     cache = createCliAuthStatusCache(
-      () =>
-        probeCliAuthStatus(undefined, {
-          ...process.env,
-          ...snapshot,
-          PI_CLAUDE_CLI_CONFIG_DIR: undefined,
-          PI_CLAUDE_CLI_ACCOUNTS_FILE: undefined,
-        }),
+      () => probeCliAuthStatus(undefined, snapshot),
       fileCliAuthStatusStore(path),
     );
     authCaches.set(path, cache);
@@ -100,13 +92,16 @@ function cliAuthStatus(env: Record<string, string | undefined>): CliAuthStatusCa
   return cache;
 }
 
-let sharedCliUpdate: CliUpdateChecker | undefined;
-/** The CLI update check, one for the whole pi process, built on first use. */
-const cliUpdate = (): CliUpdateChecker =>
-  (sharedCliUpdate ??= createCliUpdateChecker(
-    defaultCliUpdateProbes(),
-    fileCliUpdateStore(defaultCliUpdateFile()),
-  ));
+/** One selection for the check, user confirmation and eventual update. */
+const commandSnapshot = async (ctx: ExtensionContext) => {
+  const auth = await ctx.modelRegistry.getProviderAuth(PROVIDER_ID);
+  return installationSnapshot({ ...process.env, ...auth?.env });
+};
+const cliUpdate = (snapshot: ReturnType<typeof installationSnapshot>) =>
+  createCliUpdateChecker(
+    defaultCliUpdateProbes(snapshot),
+    fileCliUpdateStore(defaultCliUpdateFile(snapshot)),
+  );
 /** pi runs the factory once per session; the startup offer is made once per process. */
 let cliUpdateOffered = false;
 
@@ -128,22 +123,26 @@ function failStream(
 export default function (pi: ExtensionAPI) {
   try {
     const catalogue = getModels("anthropic");
+    let sessionSettings: Record<string, string> | undefined;
+    const rememberSettings = (settings: Record<string, string>) => {
+      sessionSettings = settings;
+      rememberProviderSettings(settings);
+    };
     // Until pi has refreshed (and on a pi without dynamic models) the list
     // is pi's whole Anthropic catalogue.
-    let models = builtinProviderModels(catalogue).map(piModel);
+    const builtin = builtinProviderModels(catalogue).map(piModel);
+    let published: { key: string | undefined; models: typeof builtin } | undefined;
     // The probe is loaded on demand: it brings Effect with it.
     const probe = () => import("./src/model-probe.ts");
-    const refreshModels = createModelRefresh(catalogue, {
-      version: async (signal) => (await probe()).probeCliVersion(signal),
-      models: async (signal) => (await probe()).probeAccountModels(signal),
-    });
 
     // One runtime per extension instance: pi calls this factory once per
     // session and emits `session_shutdown` before tearing it down.
     let loaded: Promise<ProviderRuntime> | undefined;
-    const provider = (): Promise<ProviderRuntime> =>
+    const provider = (
+      env: Record<string, string | undefined> | undefined,
+    ): Promise<ProviderRuntime> =>
       (loaded ??= import("./src/provider-runtime.ts").then((module) =>
-        module.startProviderRuntime(),
+        module.startProviderRuntime(undefined, requestEnvironment(env)),
       ));
     /** The runtime if one was ever loaded; nothing is loaded just to ask. */
     const loadedRuntime = async () => await loaded?.catch(() => undefined);
@@ -156,7 +155,7 @@ export default function (pi: ExtensionAPI) {
       options?: Parameters<StartEpisode>[3],
     ): AssistantMessageEventStream => {
       const piStream = createAssistantMessageEventStream();
-      provider().then(
+      provider(options?.env).then(
         (runtime) => runtime.startEpisode(piStream, model, context, options),
         (cause) => failStream(piStream, model, cause),
       );
@@ -220,7 +219,9 @@ export default function (pi: ExtensionAPI) {
       ctx: ExtensionContext,
       { requested }: { readonly requested: boolean },
     ): Promise<void> => {
-      const check = await cliUpdate().check({ force: requested });
+      const snapshot = await commandSnapshot(ctx);
+      const checker = cliUpdate(snapshot);
+      const check = await checker.check({ force: requested });
       if (!requested && (check === undefined || !check.updateAvailable || check.declined)) return;
       const { level, message } = describeCliUpdate(check);
       if (check === undefined || !check.updateAvailable) {
@@ -232,7 +233,7 @@ export default function (pi: ExtensionAPI) {
         `${message}\n\nRun \`claude update\` now?`,
       );
       if (!accepted) {
-        await cliUpdate().decline(check.available);
+        await checker.decline(check.available);
         ctx.ui.notify(
           `Claude Code ${check.available} skipped. Run /pi-claude-cli-update or \`claude update\` to update later.`,
           "info",
@@ -240,8 +241,8 @@ export default function (pi: ExtensionAPI) {
         return;
       }
       ctx.ui.notify(`Updating Claude Code to ${check.available}…`, "info");
-      const result = await runCliUpdate();
-      const installed = await probeInstalledCliVersion();
+      const result = await runCliUpdate(undefined, snapshot);
+      const installed = await probeInstalledCliVersion(undefined, snapshot);
       if (!result.ok || installed === check.installed) {
         ctx.ui.notify(
           `\`claude update\` did not update Claude Code ${check.installed}. Run it in a terminal to see why.${
@@ -275,14 +276,10 @@ export default function (pi: ExtensionAPI) {
     pi.registerCommand("pi-claude-cli-status", {
       description: "Check that Claude Code is installed, logged in and up to date",
       handler: async (_args, ctx) => {
-        const { level, message } = describeCliAuthStatus(
-          await cliAuthStatus({
-            ...process.env,
-            ...(await ctx.modelRegistry.getProviderAuth(PROVIDER_ID))?.env,
-          }).refresh(),
-        );
+        const snapshot = await commandSnapshot(ctx);
+        const { level, message } = describeCliAuthStatus(await cliAuthStatus(snapshot).refresh());
         ctx.ui.notify(message, level);
-        const update = describeCliUpdate(await cliUpdate().check({ force: true }));
+        const update = describeCliUpdate(await cliUpdate(snapshot).check({ force: true }));
         ctx.ui.notify(update.message, update.level);
       },
     });
@@ -307,17 +304,20 @@ export default function (pi: ExtensionAPI) {
           name: "Claude Code login",
           // Both read the provider's settings through pi first, so the
           // launches, the probes and this check see the same installation.
-          check: async ({ ctx, signal }) => {
-            const settings = await resolveProviderSettings(ctx);
+          check: async ({ ctx, signal, credential }) => {
+            const settings = await resolveProviderSettings(ctx, credential?.env);
+            rememberSettings(settings);
             return providerAuthCheck(
-              await cliAuthStatus({ ...process.env, ...settings }).status(signal),
+              await cliAuthStatus(installationSnapshot({ ...process.env, ...settings })).status(
+                signal,
+              ),
             );
           },
-          resolve: async ({ ctx }) => {
-            const env = await resolveProviderSettings(ctx);
+          resolve: async ({ ctx, credential }) => {
+            const env = await resolveProviderSettings(ctx, credential?.env);
             return {
               auth: { apiKey: "unused" },
-              ...(Object.keys(env).length > 0 ? { env } : {}),
+              env: { ...env, [AUTH_RESOLVED]: "1" },
               source: "Claude Code CLI",
             };
           },
@@ -334,14 +334,43 @@ export default function (pi: ExtensionAPI) {
           toAuth: async () => ({ apiKey: "unused" }),
         },
       },
-      getModels: () => models,
+      getModels: () => {
+        if (!published) return builtin;
+        const current = installationSnapshot({ ...process.env, ...sessionSettings });
+        return published.key === claudeInstallationKey(current) ? published.models : builtin;
+      },
       // pi 1.x refreshes dynamic lists.
       refreshModels: async (context) => {
+        // Pi restores offline models before resolving this provider’s auth context.
+        if (!context.allowNetwork && sessionSettings === undefined) {
+          await context.publish({
+            update: () => {
+              published = undefined;
+            },
+          });
+          return;
+        }
+        const credentialEnv =
+          context.allowNetwork && context.credential?.type === "api_key"
+            ? context.credential.env
+            : undefined;
+        // An online refresh uses ordinary credential settings, never a model call’s overrides.
+        if (credentialEnv) rememberSettings(credentialEnv);
+        const snapshot = installationSnapshot({ ...process.env, ...sessionSettings });
+        const key = claudeInstallationKey(snapshot);
+        const installation = createHash("sha256")
+          .update(key ?? "default")
+          .digest("hex");
+        const refreshModels = createModelRefresh(catalogue, {
+          installation,
+          version: async (signal) => (await probe()).probeCliVersion(signal, snapshot),
+          models: async (signal) => (await probe()).probeAccountModels(signal, snapshot),
+        });
         const refreshed = (await refreshModels(context)).map(piModel);
         if (context.signal.aborted) return;
         await context.publish({
           update: () => {
-            models = refreshed;
+            published = { key, models: refreshed };
           },
         });
       },

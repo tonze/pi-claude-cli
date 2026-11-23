@@ -4,12 +4,13 @@ import {
   closeSync,
   constants,
   fstatSync,
+  lstatSync,
   openSync,
   readFileSync,
   realpathSync,
   statSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 interface Rules {
   readonly fallback: string | undefined;
@@ -50,19 +51,45 @@ function parseRules(text: string): Rules {
     throw new Error(
       'expected {"default": <path or null>, "directories": {<path>: <path or null>}}',
     );
-  const directories = new Map<string, string | undefined>();
-  for (const [name, value] of Object.entries(data.directories)) {
-    const path = pathValue(name);
-    const dir = statSync(path, { throwIfNoEntry: false });
-    if (dir && !dir.isDirectory()) throw new Error(`rule root is not a directory: ${path}`);
-    const key = dir ? realpathSync(path) : path;
-    if (directories.has(key)) throw new Error(`duplicate rule for ${key}`);
-    directories.set(key, selector(value));
-  }
   return {
     fallback: selector(data.default),
-    directories: [...directories].sort(([a], [b]) => b.length - a.length),
+    directories: Object.entries(data.directories).map(
+      ([name, value]) => [pathValue(name), selector(value)] as const,
+    ),
   };
+}
+
+/** Resolve existing directories, retaining a branch-only suffix. A broken link is an error. */
+function physicalDirectory(path: string): string {
+  const dir = statSync(path, { throwIfNoEntry: false });
+  if (dir) {
+    if (!dir.isDirectory()) throw new Error(`not a directory: ${path}`);
+    return realpathSync(path);
+  }
+  if (lstatSync(path, { throwIfNoEntry: false })) throw new Error(`broken directory link: ${path}`);
+  const parent = dirname(path);
+  if (parent === path) throw new Error(`missing filesystem root: ${path}`);
+  return join(physicalDirectory(parent), basename(path));
+}
+
+/** Directory aliases can move without an edit to the rules file. */
+function selectProject(rules: Rules, project: string): string | undefined {
+  const seen = new Set<string>();
+  let length = -1;
+  let directory = rules.fallback;
+  for (const [path, value] of rules.directories) {
+    const key = physicalDirectory(path);
+    if (seen.has(key)) throw new Error(`duplicate rule for ${key}`);
+    seen.add(key);
+    if (
+      key.length > length &&
+      (project === key || project.startsWith(key.endsWith(sep) ? key : key + sep))
+    ) {
+      length = key.length;
+      directory = value;
+    }
+  }
+  return directory === undefined ? undefined : physicalDirectory(directory);
 }
 
 // Git lists the main checkout first. Do not infer it from the name of a branch or worktree.
@@ -73,18 +100,22 @@ function projectPath(cwd: string): string {
     if (marker) {
       if (!marker.isFile()) return dir;
       const first = execFileSync("git", ["-C", root, "worktree", "list", "--porcelain", "-z"], {
+        // A host (for example a Git hook) may be operating on a different repository.
+        env: Object.fromEntries(
+          Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+        ),
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
       }).split("\0", 1)[0];
       if (!first?.startsWith("worktree "))
         throw new Error("Git did not identify the main checkout");
-      return join(realpathSync(first.slice(9)), relative(root, dir));
+      return physicalDirectory(join(first.slice(9), relative(root, dir)));
     }
     if (dirname(root) === root) return dir;
   }
 }
 
-let cached: { file: string; stamp: string; cwd: string; directory: string | undefined } | undefined;
+let cached: { file: string; stamp: string; rules: Rules } | undefined;
 
 /** Resolve against the Pi process directory. Null selects an absent child CLAUDE_CONFIG_DIR. */
 export function accountDirectory(file: string, cwd = process.cwd()): string | undefined {
@@ -94,16 +125,10 @@ export function accountDirectory(file: string, cwd = process.cwd()): string | un
       const s = fstatSync(fd, { bigint: true });
       if (!s.isFile()) throw new Error("expected a regular file");
       const stamp = `${s.dev}:${s.ino}:${s.size}:${s.ctimeNs}:${s.mtimeNs}`;
-      if (cached?.file === file && cached.stamp === stamp && cached.cwd === cwd)
-        return cached.directory;
-      const rules = parseRules(readFileSync(fd, "utf8"));
-      const project = projectPath(cwd);
-      const match = rules.directories.find(
-        ([path]) => project === path || project.startsWith(path.endsWith(sep) ? path : path + sep),
-      );
-      const directory = match ? match[1] : rules.fallback;
-      cached = { file, stamp, cwd, directory };
-      return directory;
+      if (cached?.file !== file || cached.stamp !== stamp) {
+        cached = { file, stamp, rules: parseRules(readFileSync(fd, "utf8")) };
+      }
+      return selectProject(cached.rules, projectPath(cwd));
     } finally {
       closeSync(fd);
     }

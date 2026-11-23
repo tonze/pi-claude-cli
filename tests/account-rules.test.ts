@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { accountDirectory } from "../src/account-rules.ts";
 
 const fixtures: string[] = [];
@@ -25,6 +25,7 @@ function fixture() {
   return { root, file, save };
 }
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of fixtures.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -56,7 +57,13 @@ describe("account rules", () => {
     symlinkSync(physical, alias);
     save({ default: null, directories: { [alias]: "/selected" } });
     expect(accountDirectory(file, physical)).toBe("/selected");
-    save({ default: null, directories: { [alias]: null, [physical]: "/other" } });
+    const other = join(root, "other");
+    mkdirSync(other);
+    symlinkSync(other, `${alias}.new`);
+    renameSync(`${alias}.new`, alias);
+    expect(accountDirectory(file, physical)).toBeUndefined();
+    expect(accountDirectory(file, other)).toBe("/selected");
+    save({ default: null, directories: { [alias]: null, [other]: "/other" } });
     expect(() => accountDirectory(file, physical)).toThrow(/duplicate rule/);
   });
 
@@ -81,10 +88,18 @@ describe("account rules", () => {
       "fixture",
     ]);
     execFileSync("git", ["-C", main, "worktree", "add", "-q", "--detach", linked]);
-    mkdirSync(join(linked, "src"));
+    mkdirSync(join(linked, "src", "only-on-branch"), { recursive: true });
+    const shared = join(root, "shared");
+    mkdirSync(shared);
+    symlinkSync(shared, join(main, "src"));
+    const other = join(root, "other");
+    execFileSync("git", ["init", "-q", other]);
+    vi.stubEnv("GIT_DIR", join(other, ".git"));
+    vi.stubEnv("GIT_COMMON_DIR", join(other, ".git"));
     save({ default: null, directories: { [main]: "/project", [join(main, "src")]: "/nested" } });
     expect(accountDirectory(file, linked)).toBe("/project");
     expect(accountDirectory(file, join(linked, "src"))).toBe("/nested");
+    expect(accountDirectory(file, join(linked, "src", "only-on-branch"))).toBe("/nested");
   });
 
   it.each([

@@ -115,10 +115,10 @@ describe("probeCliAuthStatus", () => {
 describe("defaultCliAuthStatusFile", () => {
   it("lives in the state directory", () => {
     expect(defaultCliAuthStatusFile({ XDG_STATE_HOME: "/state" })).toBe(
-      "/state/pi-claude-cli/auth-status.json",
+      "/state/pi-claude-cli/v2/auth-status.json",
     );
     expect(defaultCliAuthStatusFile({ XDG_STATE_HOME: " " })).toMatch(
-      /\.local\/state\/pi-claude-cli\/auth-status\.json$/,
+      /\.local\/state\/pi-claude-cli\/v2\/auth-status\.json$/,
     );
   });
 });

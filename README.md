@@ -216,9 +216,9 @@ Set `PI_CLAUDE_CLI_ACCOUNTS_FILE` to an absolute path to a JSON file, for exampl
 }
 ```
 
-The longest matching directory wins, on path segment boundaries. Use normalized absolute paths. Existing project directories are matched by their physical path, including those reached through a symlink. A linked Git worktree matches the corresponding path in its main checkout. A string selects the child's `CLAUDE_CONFIG_DIR`; `null` removes it even when the parent exported it. The file takes precedence over `PI_CLAUDE_CLI_CONFIG_DIR`. Replace it atomically: each request checks for changes, and a missing, unreadable or invalid file stops the request. A change of installation starts a new worker and imports Pi's history, including at a tool handoff.
+The longest matching directory wins, on path segment boundaries. Use normalized absolute paths. Existing project directories are matched by their physical path, including those reached through a symlink. A linked Git worktree matches the corresponding path in its main checkout. A string selects the child's `CLAUDE_CONFIG_DIR` by physical path. If it is a symlink, set up the login under its target path. `null` removes it even when the parent exported it. The file takes precedence over `PI_CLAUDE_CLI_CONFIG_DIR`. Replace it atomically: each request checks for changes, and a missing, unreadable or invalid file stops the request. A change of installation starts a new worker and imports Pi's history, including at a tool handoff.
 
-Run one project per Pi process. All sessions, including in-process reviewers, select from the process working directory and switch together on their next request. An SDK session or reviewer working in another project needs its own process started there; its session cwd does not change the login.
+Run one project per Pi process. All sessions, including in-process reviewers, select from the process working directory and switch together on their next request. Use a separate process for a different project or account configuration; a session cwd does not change the login. If the rules filename exists only in provider credentials, raw compatibility-stream callers must forward the resolved `auth.env` or set the filename in the process environment.
 
 ### Debugging
 

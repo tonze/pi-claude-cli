@@ -185,7 +185,10 @@ export const makeClaudeCli = Effect.gen(function* () {
       .string(
         ChildProcess.make(installation.command, args, {
           extendEnv: true,
-          env: { CLAUDE_CONFIG_DIR: installation.configDir },
+          env: {
+            ...Object.fromEntries(SUBSCRIPTION_OVERRIDE_ENV_VARS.map((name) => [name, undefined])),
+            CLAUDE_CONFIG_DIR: installation.configDir,
+          },
           stdin: "ignore",
           detached: false,
           killSignal: "SIGKILL",
@@ -196,8 +199,9 @@ export const makeClaudeCli = Effect.gen(function* () {
   /** The installed version, asked once per runtime and only cached once known. */
   const supportedVersion = Effect.fn("ClaudeCli.checkVersion")(function* (
     installation: Installation,
+    key: string,
   ) {
-    const known = versions.get(installation.command);
+    const known = versions.get(key);
     if (known !== undefined) return known;
     const output = yield* probe(installation, ["--version"]).pipe(
       Effect.catchTag("PlatformError", () => Effect.fail(notInstalled)),
@@ -211,7 +215,7 @@ export const makeClaudeCli = Effect.gen(function* () {
         reason: "VersionTooOld",
         message: `pi-claude-cli requires Claude Code ${MIN_SUPPORTED_CLI_VERSION}+ (found ${Option.getOrElse(version, () => "an unrecognized version")}). Update Claude Code.`,
       });
-    versions.set(installation.command, version.value);
+    versions.set(key, version.value);
     return version.value;
   });
 
@@ -237,14 +241,14 @@ export const makeClaudeCli = Effect.gen(function* () {
   return ClaudeCli.of({
     spawn: Effect.fn("ClaudeCli.spawn")(function* (launch: ClaudeCliLaunch) {
       const { installation } = launch;
-      const version = yield* supportedVersion(installation);
+      const key = JSON.stringify([installation.command, installation.configDir]);
+      const version = yield* supportedVersion(installation, key);
       if (config.restrictedMode)
         return yield* new CliRequirementError({
           reason: "RestrictedMode",
           message:
             "Unset CLAUDE_CODE_SIMPLE/CLAUDE_CODE_SAFE_MODE: pi-claude-cli requires subscription authentication and the in-band MCP tool server.",
         });
-      const key = JSON.stringify([installation.command, installation.configDir]);
       if (!checked.has(key)) {
         checked.add(key);
         yield* Effect.forkIn(checkAuth(installation), serviceScope);

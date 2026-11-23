@@ -62,6 +62,16 @@ export function claudeConfigEnvironment(
   return directory !== undefined && directory.length > 0 ? { CLAUDE_CONFIG_DIR: directory } : {};
 }
 
+/** Pin the selection, without retaining credentials or a rules filename that could be reread. */
+export function installationSnapshot(env = providerEnv()) {
+  return {
+    XDG_STATE_HOME: env.XDG_STATE_HOME,
+    PI_CLAUDE_CLI_COMMAND: claudeCommand(env),
+    CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR,
+    ...claudeConfigEnvironment(env),
+  };
+}
+
 /**
  * A short name for the installation the provider talks to, or none for the
  * default one: different installations keep their login state apart.

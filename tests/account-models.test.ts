@@ -314,6 +314,20 @@ describe("createModelRefresh", () => {
     expect(ctx.publish).not.toHaveBeenCalled();
   });
 
+  it("never serves a different installation's models, even offline or on probe failure", async () => {
+    const previous = { ...storedEntry(now), etag: cliVersionTag(VERSION) + "@first" };
+    const probe = { ...cli(), installation: "second" };
+    const refresh = createModelRefresh(catalogue, probe, () => now);
+    expect(ids(await refresh(context({ allowNetwork: false, stored: previous })))).toEqual(
+      builtinIds,
+    );
+    const ctx = context({ stored: previous });
+    expect(ids(await refresh(ctx))).toEqual(accountIds);
+    expect(ctx.publish.mock.calls[0][0].persist?.etag).toBe(cliVersionTag(VERSION) + "@second");
+    probe.models.mockResolvedValue([]);
+    expect(ids(await refresh(context({ stored: previous })))).toEqual(builtinIds);
+  });
+
   it("asks again when the CLI was updated, even within the day", async () => {
     // The list from 2.1.292 lacks Haiku 5.5; 2.1.299 has it.
     const probe = cli();

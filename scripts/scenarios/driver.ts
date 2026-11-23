@@ -1025,8 +1025,17 @@ const scenarioConfigLayer = Effect.gen(function* () {
 const accountRulesScenario = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const file = path.join(yield* scenarioDirectory, "accounts.json");
-  const options = { env: { PI_CLAUDE_CLI_ACCOUNTS_FILE: file } };
+  const root = yield* fs.realPath(yield* scenarioDirectory);
+  const file = path.join(root, "accounts.json");
+  const [a, b, alias] = ["config-a", "config-b", "current"].map((name) => path.join(root, name));
+  yield* fs.makeDirectory(a);
+  yield* fs.makeDirectory(b);
+  yield* fs.symlink(a, alias);
+  const { rememberProviderSettings } = yield* Effect.promise(
+    () => import("../../src/provider-env.ts"),
+  );
+  rememberProviderSettings({ PI_CLAUDE_CLI_ACCOUNTS_FILE: file });
+  const options = { env: {} };
   const select = (directory: string | null) =>
     fs.writeFileString(file, JSON.stringify({ default: directory, directories: {} }));
   const directoryIs = (directory: string | null) =>
@@ -1040,18 +1049,19 @@ const accountRulesScenario = Effect.gen(function* () {
   const run = Effect.gen(function* () {
     const one = yield* scenarioSession(runtime);
     const two = yield* scenarioSession(runtime, "other");
-    yield* select("/config/a");
+    yield* select(alias);
     yield* expectDone(yield* one.say("hello", options), "PORT-OK");
-    yield* directoryIs("/config/a");
+    yield* directoryIs(a);
     yield* expectDone(yield* two.say("hi", options), "PORT-OK");
-    yield* directoryIs("/config/a");
+    yield* directoryIs(a);
     yield* expectToolCalls(yield* one.say("please tool:read", options), ["read"]);
     yield* one.answerToolCalls("answer");
-    yield* select("/config/b");
+    yield* fs.symlink(b, alias + ".new");
+    yield* fs.rename(alias + ".new", alias);
     yield* expectDone(yield* one.call(options), "PORT-OK");
-    yield* directoryIs("/config/b");
+    yield* directoryIs(b);
     yield* expectDone(yield* two.say("again", options), "PORT-OK");
-    yield* directoryIs("/config/b");
+    yield* directoryIs(b);
     yield* select(null);
     yield* expectDone(yield* one.say("next", options), "PORT-OK");
     yield* directoryIs(null);

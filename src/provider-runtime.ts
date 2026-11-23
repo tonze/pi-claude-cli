@@ -145,11 +145,12 @@ const pushTerminalEvent = (
  */
 export const startProviderRuntime = <E>(
   layer: Layer.Layer<ProviderServices, E> = providerLayer,
+  env = providerEnv(),
 ): ProviderRuntime => {
   // Effect's `Config` reads the settings pi resolved for the provider, over
   // the process environment (`provider-env.ts`).
   const runtime = ManagedRuntime.make(
-    layer.pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(providerEnv())))),
+    layer.pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)))),
   );
   const retireParked = Effect.gen(function* () {
     const pool = yield* ClaudeProcessPool;

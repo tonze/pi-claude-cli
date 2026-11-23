@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -10,6 +10,8 @@ import {
   compareCliVersions,
   createCliUpdateChecker,
   defaultCliUpdateFile,
+  defaultCliUpdateProbes,
+  runCliUpdate,
   describeCliUpdate,
   fileCliUpdateStore,
   parseCliReleaseChannel,
@@ -17,6 +19,8 @@ import {
   parsePublishedCliVersions,
   probeInstalledCliVersion,
 } from "../src/cli-update";
+
+import { installationSnapshot } from "../src/subscription-env";
 
 describe("parseInstalledCliVersion", () => {
   it("reads the version out of `claude --version`", () => {
@@ -76,6 +80,9 @@ describe("claudeSettingsFile", () => {
       join("/a", "settings.json"),
     );
     expect(claudeSettingsFile({ CLAUDE_CONFIG_DIR: "/b" })).toBe(join("/b", "settings.json"));
+    expect(claudeSettingsFile({ CLAUDE_CONFIG_DIR: "/path " })).toBe(
+      join("/path ", "settings.json"),
+    );
     expect(claudeSettingsFile({})).toMatch(/\.claude\/settings\.json$/);
   });
 });
@@ -83,12 +90,14 @@ describe("claudeSettingsFile", () => {
 describe("defaultCliUpdateFile", () => {
   it("lives under the state directory, one per installation", () => {
     expect(defaultCliUpdateFile({ XDG_STATE_HOME: "/state" })).toBe(
-      join("/state", "pi-claude-cli", "cli-update.json"),
+      join("/state", "pi-claude-cli", "v2", "cli-update.json"),
     );
     expect(
       defaultCliUpdateFile({ XDG_STATE_HOME: "/state", PI_CLAUDE_CLI_COMMAND: "/opt/claude" }),
     ).toMatch(/cli-update-[0-9a-f]{12}\.json$/);
-    expect(defaultCliUpdateFile({})).toMatch(/\.local\/state\/pi-claude-cli\/cli-update\.json$/);
+    expect(defaultCliUpdateFile({})).toMatch(
+      /\.local\/state\/pi-claude-cli\/v2\/cli-update\.json$/,
+    );
   });
 });
 
@@ -265,6 +274,36 @@ describe("fileCliUpdateStore", () => {
 });
 
 describe("probeInstalledCliVersion", () => {
+  it("runs an approved update on the checked installation after its rules change", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "pcc-pinned-update-"));
+    try {
+      const command = join(dir, "stub");
+      const file = join(dir, "accounts.json");
+      await writeFile(
+        command,
+        `#!/bin/sh\ncase "$1" in\n  --version) echo 2.1.326;;\n  update) echo "$CLAUDE_CONFIG_DIR";;\nesac\n`,
+        { mode: 0o700 },
+      );
+      await writeFile(file, JSON.stringify({ default: dir, directories: {} }));
+      await writeFile(join(dir, "settings.json"), '{"autoUpdatesChannel":"stable"}');
+      const env = { PI_CLAUDE_CLI_COMMAND: command, PI_CLAUDE_CLI_ACCOUNTS_FILE: file };
+      const selected = installationSnapshot(env);
+      const probes = defaultCliUpdateProbes(selected);
+      await writeFile(file, JSON.stringify({ default: null, directories: {} }));
+      expect(defaultCliUpdateFile(selected)).not.toBe(
+        defaultCliUpdateFile(installationSnapshot(env)),
+      );
+      expect(await probes.installedVersion()).toBe("2.1.326");
+      expect(parseCliReleaseChannel(await probes.settings())).toBe("stable");
+      expect(await runCliUpdate(undefined, selected)).toEqual({
+        ok: true,
+        output: await realpath(dir),
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("is undefined when there is no CLI", async () => {
     const previous = process.env.PI_CLAUDE_CLI_COMMAND;
     process.env.PI_CLAUDE_CLI_COMMAND = "/nonexistent/claude";
