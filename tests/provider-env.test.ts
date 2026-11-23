@@ -13,12 +13,13 @@ describe("provider settings", () => {
     expect(providerEnv().PATH).toBe(process.env.PATH);
   });
 
-  it("asks pi only for the provider's four settings", async () => {
+  it("asks pi only for the provider's settings", async () => {
     const asked: string[] = [];
     await resolveProviderSettings({ env: async (name) => (asked.push(name), undefined) });
     expect(asked).toEqual([
       "PI_CLAUDE_CLI_COMMAND",
       "PI_CLAUDE_CLI_CONFIG_DIR",
+      "PI_CLAUDE_CLI_ACCOUNTS_FILE",
       "PI_CLAUDE_CLI_ALLOW_USAGE_CREDITS",
       "PI_CLAUDE_CLI_TRACE",
     ]);

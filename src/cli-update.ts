@@ -114,8 +114,7 @@ export function parseCliReleaseChannel(settingsText: string | undefined): CliRel
 export function claudeSettingsFile(
   env: Readonly<Record<string, string | undefined>> = providerEnv(),
 ): string {
-  const configured =
-    claudeConfigEnvironment(env).CLAUDE_CONFIG_DIR ?? env.CLAUDE_CONFIG_DIR?.trim();
+  const configured = { ...env, ...claudeConfigEnvironment(env) }.CLAUDE_CONFIG_DIR?.trim();
   const directory =
     configured !== undefined && configured.length > 0 ? configured : join(homedir(), ".claude");
   return join(directory, "settings.json");

@@ -91,7 +91,7 @@ The next call continues the same process only when its results are exactly the c
 ```text
 on(model call)
   if the parked process acknowledged exactly this history's prefix
-     and its model, prompt and cwd match
+     and its installation, model, prompt and cwd match
     send only what is new                        # warm
   else
     retire it, launch a fresh process, import the history
@@ -196,10 +196,29 @@ All optional. Set them in your shell or in pi's provider settings: the provider 
 | ----------------------------------- | ---------- | ------------------------------------------------------- |
 | `PI_CLAUDE_CLI_COMMAND`             | `claude`   | the Claude Code executable: a path, or a name on `PATH` |
 | `PI_CLAUDE_CLI_CONFIG_DIR`          | unset      | Claude Code's config directory, as `CLAUDE_CONFIG_DIR`  |
+| `PI_CLAUDE_CLI_ACCOUNTS_FILE`       | unset      | absolute path to directory rules (below)                |
 | `PI_CLAUDE_CLI_ALLOW_USAGE_CREDITS` | unset      | `1` allows calls charged to usage credits               |
 | `PI_CLAUDE_CLI_TRACE`               | daily file | trace file path, or `off`                               |
 
 The CLI's silence limit is pi's own request timeout, `retry.provider.timeoutMs` (five minutes by default). Everything else is fixed: a parked process waits an hour (30 minutes inside a tool call), at most four are parked, history goes in structured with an automatic text fallback, thinking comes back summarized.
+
+### Select a login by project directory
+
+Set `PI_CLAUDE_CLI_ACCOUNTS_FILE` to an absolute path to a JSON file, for example:
+
+```json
+{
+  "default": null,
+  "directories": {
+    "/home/user/work": "/home/user/.claude-work",
+    "/home/user/work/personal-example": null
+  }
+}
+```
+
+The longest matching directory wins, on path segment boundaries. Use normalized absolute paths, with project paths spelled as returned by `realpath`. A linked Git worktree matches the corresponding path in its main checkout. A string selects the child's `CLAUDE_CONFIG_DIR`; `null` removes it even when the parent exported it. The file takes precedence over `PI_CLAUDE_CLI_CONFIG_DIR`. Replace it atomically: each request checks for changes, and a missing, unreadable or invalid file stops the request. A change of installation starts a new worker and imports Pi's history, including at a tool handoff.
+
+Run one project per Pi process. All sessions, including in-process reviewers, select from the process working directory and switch together on their next request. An SDK session or reviewer working in another project needs its own process started there; its session cwd does not change the login.
 
 ### Debugging
 

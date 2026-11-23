@@ -15,7 +15,6 @@ import {
   Layer,
   Option,
   type PlatformError,
-  Ref,
   Schema,
   type Scope,
   type Stream,
@@ -30,11 +29,10 @@ import { CliRequirementError, CliSpawnError } from "./errors.ts";
 import { INBAND_MCP_CONFIG_JSON } from "./mcp-inband.ts";
 import { nodeChildProcessSpawnerLayer } from "./node-platform.ts";
 import { ProviderConfig, providerConfigLayer } from "./provider-config.ts";
-import {
-  claudeCommand,
-  claudeConfigEnvironment,
-  SUBSCRIPTION_OVERRIDE_ENV_VARS,
-} from "./subscription-env.ts";
+import { SUBSCRIPTION_OVERRIDE_ENV_VARS } from "./subscription-env.ts";
+import type { LaunchSignature } from "./episode-mode.ts";
+
+type Installation = Pick<LaunchSignature, "command" | "configDir">;
 import { type CliThinking, thinkingSpawnArgs } from "./thinking-config.ts";
 
 /** How long `claude --version` and `claude auth status` may take. */
@@ -42,6 +40,7 @@ const CLI_PROBE_TIMEOUT = Duration.seconds(5);
 
 /** What one CLI process is launched with. */
 export interface ClaudeCliLaunch {
+  readonly installation: Installation;
   /** Provider-minted id for this process; never pi's session id. */
   readonly cliSessionId: string;
   readonly modelId: string;
@@ -69,12 +68,10 @@ export interface IClaudeCli {
   readonly spawn: (
     launch: ClaudeCliLaunch,
   ) => Effect.Effect<
-    ChildProcessSpawner.ChildProcessHandle,
+    { handle: ChildProcessSpawner.ChildProcessHandle; version: string },
     CliRequirementError | CliSpawnError,
     Scope.Scope
   >;
-  /** The installed CLI's version, once a launch has established it. */
-  readonly version: Effect.Effect<Option.Option<string>>;
 }
 
 /** Provides the Claude Code CLI launcher. */
@@ -173,24 +170,22 @@ export const launchEnvironment = (
   // Belt and braces over NONESSENTIAL_TRAFFIC, as pi-claude-code sets them.
   DISABLE_TELEMETRY: "1",
   DISABLE_ERROR_REPORTING: "1",
-  // The installation PI_CLAUDE_CLI_CONFIG_DIR selects, if any.
-  ...claudeConfigEnvironment(),
 });
 
 /** Constructs the CLI launcher over the contextual process spawner. */
 export const makeClaudeCli = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const config = yield* ProviderConfig;
-  const knownVersion = yield* Ref.make(Option.none<string>());
-  const authChecked = yield* Ref.make(false);
+  const versions = new Map<string, string>();
+  const checked = new Set<string>();
   const serviceScope = yield* Effect.scope;
 
-  const probe = (args: ReadonlyArray<string>) =>
+  const probe = (installation: Installation, args: ReadonlyArray<string>) =>
     spawner
       .string(
-        ChildProcess.make(claudeCommand(), args, {
+        ChildProcess.make(installation.command, args, {
           extendEnv: true,
-          env: claudeConfigEnvironment(),
+          env: { CLAUDE_CONFIG_DIR: installation.configDir },
           stdin: "ignore",
           detached: false,
           killSignal: "SIGKILL",
@@ -199,10 +194,12 @@ export const makeClaudeCli = Effect.gen(function* () {
       .pipe(Effect.timeoutOption(CLI_PROBE_TIMEOUT));
 
   /** The installed version, asked once per runtime and only cached once known. */
-  const supportedVersion = Effect.fn("ClaudeCli.checkVersion")(function* () {
-    const known = yield* Ref.get(knownVersion);
-    if (Option.isSome(known)) return known.value;
-    const output = yield* probe(["--version"]).pipe(
+  const supportedVersion = Effect.fn("ClaudeCli.checkVersion")(function* (
+    installation: Installation,
+  ) {
+    const known = versions.get(installation.command);
+    if (known !== undefined) return known;
+    const output = yield* probe(installation, ["--version"]).pipe(
       Effect.catchTag("PlatformError", () => Effect.fail(notInstalled)),
     );
     const version = Option.flatMap(output, parseCliVersion);
@@ -214,7 +211,7 @@ export const makeClaudeCli = Effect.gen(function* () {
         reason: "VersionTooOld",
         message: `pi-claude-cli requires Claude Code ${MIN_SUPPORTED_CLI_VERSION}+ (found ${Option.getOrElse(version, () => "an unrecognized version")}). Update Claude Code.`,
       });
-    yield* Ref.set(knownVersion, version);
+    versions.set(installation.command, version.value);
     return version.value;
   });
 
@@ -222,8 +219,8 @@ export const makeClaudeCli = Effect.gen(function* () {
    * Record whether the CLI is logged in. Advisory only: an unauthenticated
    * CLI reports the problem itself in the turn's result.
    */
-  const checkAuth = Effect.fn("ClaudeCli.checkAuth")(function* () {
-    const output = yield* probe(["auth", "status"]).pipe(
+  const checkAuth = Effect.fn("ClaudeCli.checkAuth")(function* (installation: Installation) {
+    const output = yield* probe(installation, ["auth", "status"]).pipe(
       Effect.catchTag("PlatformError", () => Effect.succeed(Option.none<string>())),
     );
     const loggedIn = output.pipe(
@@ -238,26 +235,30 @@ export const makeClaudeCli = Effect.gen(function* () {
   });
 
   return ClaudeCli.of({
-    version: Ref.get(knownVersion),
     spawn: Effect.fn("ClaudeCli.spawn")(function* (launch: ClaudeCliLaunch) {
-      const version = yield* supportedVersion();
+      const { installation } = launch;
+      const version = yield* supportedVersion(installation);
       if (config.restrictedMode)
         return yield* new CliRequirementError({
           reason: "RestrictedMode",
           message:
             "Unset CLAUDE_CODE_SIMPLE/CLAUDE_CODE_SAFE_MODE: pi-claude-cli requires subscription authentication and the in-band MCP tool server.",
         });
-      if (!(yield* Ref.getAndSet(authChecked, true)))
-        yield* Effect.forkIn(checkAuth(), serviceScope);
+      const key = JSON.stringify([installation.command, installation.configDir]);
+      if (!checked.has(key)) {
+        checked.add(key);
+        yield* Effect.forkIn(checkAuth(installation), serviceScope);
+      }
 
       const args = launchArguments(launch);
       const handle = yield* spawner
         .spawn(
-          ChildProcess.make(claudeCommand(), args, {
+          ChildProcess.make(installation.command, args, {
             cwd: launch.cwd,
             extendEnv: true,
             env: {
               ...launchEnvironment(config.mcpToolTimeoutMillis),
+              CLAUDE_CONFIG_DIR: installation.configDir,
               // The provider's own relay, never an inherited override.
               ...Option.match(launch.baseUrl, {
                 onNone: () => ({}),
@@ -296,7 +297,7 @@ export const makeClaudeCli = Effect.gen(function* () {
         relay: Option.isSome(launch.baseUrl),
         flags: args.filter((arg) => arg.startsWith("-")).join(" "),
       });
-      return handle;
+      return { handle, version };
     }),
   });
 });

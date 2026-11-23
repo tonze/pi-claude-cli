@@ -1,5 +1,5 @@
 /**
- * The provider's four user settings, resolved the way pi resolves a
+ * The provider's user settings, resolved the way pi resolves a
  * provider's settings: through the auth hooks' context (`ctx.env`), which
  * sees pi's provider-scoped configuration as well as the process
  * environment. The latest values are kept so the launches, the probes, the
@@ -8,6 +8,7 @@
  *   PI_CLAUDE_CLI_COMMAND              the Claude Code executable
  *   PI_CLAUDE_CLI_CONFIG_DIR           its CLAUDE_CONFIG_DIR
  *   PI_CLAUDE_CLI_ALLOW_USAGE_CREDITS  let calls be charged to usage credits
+ *   PI_CLAUDE_CLI_ACCOUNTS_FILE       optional directory routing rules
  *   PI_CLAUDE_CLI_TRACE                trace file path, or `off`
  *
  * Pure and free of Effect imports: `index.ts` loads it at pi start.
@@ -17,6 +18,7 @@
 export const PROVIDER_SETTINGS = [
   "PI_CLAUDE_CLI_COMMAND",
   "PI_CLAUDE_CLI_CONFIG_DIR",
+  "PI_CLAUDE_CLI_ACCOUNTS_FILE",
   "PI_CLAUDE_CLI_ALLOW_USAGE_CREDITS",
   "PI_CLAUDE_CLI_TRACE",
 ] as const;

@@ -79,13 +79,16 @@ export function parseCliAuthStatus(stdout: string): CliAuthStatus {
  *   that fails or times out as installed with an unknown login. Rejects only
  *   when `signal` aborts.
  */
-export function probeCliAuthStatus(signal?: AbortSignal): Promise<CliAuthStatus> {
+export function probeCliAuthStatus(
+  signal?: AbortSignal,
+  env = providerEnv(),
+): Promise<CliAuthStatus> {
   return new Promise((resolve, reject) => {
     execFile(
-      claudeCommand(),
+      claudeCommand(env),
       ["auth", "status"],
       {
-        env: { ...withoutSubscriptionOverrides(providerEnv()), ...claudeConfigEnvironment() },
+        env: { ...withoutSubscriptionOverrides(env), ...claudeConfigEnvironment(env) },
         timeout: AUTH_STATUS_TIMEOUT_MILLIS,
         killSignal: "SIGKILL",
         ...(signal === undefined ? {} : { signal }),

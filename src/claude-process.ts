@@ -392,7 +392,8 @@ const startClaudeProcess = Effect.fnUntraced(function* (
       Effect.forkScoped,
     );
 
-  const handle = yield* cli.spawn({
+  const { handle, version } = yield* cli.spawn({
+    installation: launch.signature,
     cliSessionId: launch.cliSessionId,
     modelId: launch.modelId,
     systemPromptFile: launch.systemPromptFile,
@@ -787,7 +788,7 @@ const startClaudeProcess = Effect.fnUntraced(function* (
     thinking: Ref.get(thinking),
     rateLimit: Ref.get(rateLimit),
     writeUser,
-    takesStructuredImport: Option.exists(yield* cli.version, supportsStructuredImport),
+    takesStructuredImport: supportsStructuredImport(version),
     importHistory,
     interruptTurn: Effect.gen(function* () {
       const requestId = `pcc-int-${yield* Ref.updateAndGet(controlSequence, (n) => n + 1)}`;

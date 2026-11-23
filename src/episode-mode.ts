@@ -17,6 +17,8 @@ import { Option } from "effect";
  * the in-band MCP server's `tools/list_changed`.
  */
 export interface LaunchSignature {
+  readonly command: string;
+  readonly configDir: string | undefined;
   readonly model: string;
   readonly prompt: string;
   readonly cwd: string;
@@ -96,9 +98,14 @@ export const latestAssistantIsForeign = (messages: ReadonlyArray<Message>): bool
   );
 };
 
-const SIGNATURE_KEYS = ["model", "prompt", "cwd", "handoff"] as const satisfies ReadonlyArray<
-  keyof LaunchSignature
->;
+const SIGNATURE_KEYS = [
+  "command",
+  "configDir",
+  "model",
+  "prompt",
+  "cwd",
+  "handoff",
+] as const satisfies ReadonlyArray<keyof LaunchSignature>;
 
 /** The first launch setting that differs, if any. */
 export const firstSignatureDifference = (

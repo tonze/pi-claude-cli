@@ -92,7 +92,10 @@ const textOf = (message: AssistantMessage): string =>
   message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
 
 /** One runtime and one conversation, driven the way pi drives a provider. */
-const scenarioSession = Effect.fn("ScenarioDriver.session")(function* (runtime: ProviderRuntime) {
+const scenarioSession = Effect.fn("ScenarioDriver.session")(function* (
+  runtime: ProviderRuntime,
+  sessionId = SESSION_ID,
+) {
   const model = yield* scenarioModel;
   const conversation = yield* Ref.make<Conversation>({
     systemPrompt: "You are a scenario.",
@@ -125,7 +128,7 @@ const scenarioSession = Effect.fn("ScenarioDriver.session")(function* (runtime: 
             tools: [...current.tools],
             messages: [...current.messages],
           },
-          { sessionId: SESSION_ID, ...options },
+          { sessionId, ...options },
         );
         for await (const event of stream) onEvent(event);
         return stream.result();
@@ -177,7 +180,7 @@ const scenarioSession = Effect.fn("ScenarioDriver.session")(function* (runtime: 
     update: (change: (current: Conversation) => Conversation) => Ref.update(conversation, change),
     retireParked: Effect.promise(() => runtime.retireParkedProcesses()),
     /** What pi's session cleanup does when it disposes this session. */
-    retireSession: Effect.promise(() => runtime.retireSession(SESSION_ID)),
+    retireSession: Effect.promise(() => runtime.retireSession(sessionId)),
     messages: Effect.map(Ref.get(conversation), (current) => current.messages),
   };
 });
@@ -1019,7 +1022,47 @@ const scenarioConfigLayer = Effect.gen(function* () {
   });
 });
 
+const accountRulesScenario = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const file = path.join(yield* scenarioDirectory, "accounts.json");
+  const options = { env: { PI_CLAUDE_CLI_ACCOUNTS_FILE: file } };
+  const select = (directory: string | null) =>
+    fs.writeFileString(file, JSON.stringify({ default: directory, directories: {} }));
+  const directoryIs = (directory: string | null) =>
+    Effect.gen(function* () {
+      const { configDir } = yield* Schema.decodeUnknownEffect(
+        Schema.fromJsonString(Schema.Struct({ configDir: Schema.NullOr(Schema.String) })),
+      )(yield* readStubFile("env.json"));
+      yield* expect(configDir === directory, `child got ${configDir}, expected ${directory}`);
+    });
+  const runtime = startProviderRuntime();
+  const run = Effect.gen(function* () {
+    const one = yield* scenarioSession(runtime);
+    const two = yield* scenarioSession(runtime, "other");
+    yield* select("/config/a");
+    yield* expectDone(yield* one.say("hello", options), "PORT-OK");
+    yield* directoryIs("/config/a");
+    yield* expectDone(yield* two.say("hi", options), "PORT-OK");
+    yield* directoryIs("/config/a");
+    yield* expectToolCalls(yield* one.say("please tool:read", options), ["read"]);
+    yield* one.answerToolCalls("answer");
+    yield* select("/config/b");
+    yield* expectDone(yield* one.call(options), "PORT-OK");
+    yield* directoryIs("/config/b");
+    yield* expectDone(yield* two.say("again", options), "PORT-OK");
+    yield* directoryIs("/config/b");
+    yield* select(null);
+    yield* expectDone(yield* one.say("next", options), "PORT-OK");
+    yield* directoryIs(null);
+    yield* fs.writeFileString(file, "{}");
+    yield* expectError(yield* one.say("invalid", options), "error", "PI_CLAUDE_CLI_ACCOUNTS_FILE");
+  });
+  yield* run.pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
+});
+
 const runScenario = (name: string) => {
+  if (name === "account-rules") return accountRulesScenario;
   if (name === "session-shutdown") return shutdownScenario;
   if (name === "layer-build-failure") return layerBuildFailureScenario;
   const scenario = scenarios[name];

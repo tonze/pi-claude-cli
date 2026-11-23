@@ -66,6 +66,7 @@ import {
   usageCreditsChargeMessage,
 } from "./usage-credits.ts";
 import { providerEnv } from "./provider-env.ts";
+import { claudeCommand, claudeConfigEnvironment } from "./subscription-env.ts";
 import {
   addTokenUsage,
   maxTokenUsage,
@@ -184,9 +185,14 @@ export const runEpisode = Effect.fn("episode", { root: true })(function* (input:
     options.timeoutMs !== undefined && options.timeoutMs > 0
       ? Duration.millis(options.timeoutMs)
       : config.inactivityTimeout;
-  const allowUsageCredits = usageCreditsAllowed({ ...providerEnv(), ...options.env });
+  const env = options.env === undefined ? providerEnv() : { ...process.env, ...options.env };
+  const childConfig = claudeConfigEnvironment(env);
+  const allowUsageCredits = usageCreditsAllowed(env);
   const tools = mcpToolDefinitions(request.tools);
   const signature: LaunchSignature = {
+    command: claudeCommand(env),
+    configDir:
+      "CLAUDE_CONFIG_DIR" in childConfig ? childConfig.CLAUDE_CONFIG_DIR : env.CLAUDE_CONFIG_DIR,
     model: model.id,
     prompt: request.systemPrompt,
     cwd,

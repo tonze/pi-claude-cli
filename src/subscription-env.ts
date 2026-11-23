@@ -4,6 +4,7 @@
  * `index.ts` runs at pi start uses it as well as every launch.
  */
 
+import { accountDirectory } from "./account-rules.ts";
 import { providerEnv } from "./provider-env.ts";
 
 /**
@@ -54,7 +55,9 @@ export function claudeCommand(
  */
 export function claudeConfigEnvironment(
   env: Readonly<Record<string, string | undefined>> = providerEnv(),
-): Record<string, string> {
+): { CLAUDE_CONFIG_DIR?: string | undefined } {
+  if (env.PI_CLAUDE_CLI_ACCOUNTS_FILE !== undefined)
+    return { CLAUDE_CONFIG_DIR: accountDirectory(env.PI_CLAUDE_CLI_ACCOUNTS_FILE) };
   const directory = env.PI_CLAUDE_CLI_CONFIG_DIR?.trim();
   return directory !== undefined && directory.length > 0 ? { CLAUDE_CONFIG_DIR: directory } : {};
 }
@@ -67,7 +70,7 @@ export function claudeInstallationKey(
   env: Readonly<Record<string, string | undefined>> = providerEnv(),
 ): string | undefined {
   const command = claudeCommand(env);
-  const directory = claudeConfigEnvironment(env).CLAUDE_CONFIG_DIR;
+  const { CLAUDE_CONFIG_DIR: directory } = { ...env, ...claudeConfigEnvironment(env) };
   if (command === "claude" && directory === undefined) return undefined;
   return `${command}\u0000${directory ?? ""}`;
 }

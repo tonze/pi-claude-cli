@@ -119,6 +119,17 @@ const SCENARIOS: ReadonlyArray<Scenario> = [
     [...span("ProviderRuntime.build", "toolBridge=inband"), ...count(1)],
     [...span("ClaudeProcess"), "--status", "ok", ...count(1)],
   ]),
+  scenario(
+    "account-rules",
+    "two sessions switch installation, including a parked tool handoff",
+    [
+      [...span("ClaudeCli.spawn"), ...count(5)],
+      [...episode("mode=turn"), ...count(1)],
+      [...episode("spawnReason=signature.configDir"), ...count(3)],
+      [...episode("mode=handoff"), ...count(0)],
+    ],
+    { env: { CLAUDE_CONFIG_DIR: "/inherited" } },
+  ),
   scenario("warm-turn", "a follow-up reuses the parked process and sends only the new turn", [
     [...episode(), ...count(2), "--same", "pid"],
     [...episode("mode=spawn"), ...count(1)],

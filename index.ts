@@ -46,6 +46,7 @@ import {
   runCliUpdate,
 } from "./src/cli-update.ts";
 import { createEventBridge } from "./src/event-bridge.ts";
+import { claudeConfigEnvironment } from "./src/subscription-env.ts";
 import { resolveProviderSettings } from "./src/provider-env.ts";
 import { rewriteOverflowMessage } from "./src/overflow.ts";
 import type { ProviderRuntime } from "./src/provider-runtime.ts";
@@ -67,17 +68,37 @@ const piModel = (model: ProviderModel): Model<Api> => ({
 
 type StartEpisode = ProviderRuntime["startEpisode"];
 
-let sharedCliAuthStatus: CliAuthStatusCache | undefined;
+const authCaches = new Map<string, CliAuthStatusCache>();
 /**
- * The CLI's login, one cache for the whole pi process: pi runs this factory
+ * One login cache per installation: pi runs this factory
  * once per session (sub-agents included), and each would otherwise read the
  * file and launch `claude auth status` again.
  */
-const cliAuthStatus = (): CliAuthStatusCache =>
-  (sharedCliAuthStatus ??= createCliAuthStatusCache(
-    probeCliAuthStatus,
-    fileCliAuthStatusStore(defaultCliAuthStatusFile()),
-  ));
+function cliAuthStatus(env: Record<string, string | undefined>): CliAuthStatusCache {
+  // Pin the selection for the asynchronous probe as well as its cache file.
+  const snapshot = {
+    XDG_STATE_HOME: env.XDG_STATE_HOME,
+    PI_CLAUDE_CLI_COMMAND: env.PI_CLAUDE_CLI_COMMAND,
+    CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR,
+    ...claudeConfigEnvironment(env),
+  };
+  const path = defaultCliAuthStatusFile(snapshot);
+  let cache = authCaches.get(path);
+  if (!cache) {
+    cache = createCliAuthStatusCache(
+      () =>
+        probeCliAuthStatus(undefined, {
+          ...process.env,
+          ...snapshot,
+          PI_CLAUDE_CLI_CONFIG_DIR: undefined,
+          PI_CLAUDE_CLI_ACCOUNTS_FILE: undefined,
+        }),
+      fileCliAuthStatusStore(path),
+    );
+    authCaches.set(path, cache);
+  }
+  return cache;
+}
 
 let sharedCliUpdate: CliUpdateChecker | undefined;
 /** The CLI update check, one for the whole pi process, built on first use. */
@@ -116,7 +137,6 @@ export default function (pi: ExtensionAPI) {
       version: async (signal) => (await probe()).probeCliVersion(signal),
       models: async (signal) => (await probe()).probeAccountModels(signal),
     });
-    const authStatus = cliAuthStatus();
 
     // One runtime per extension instance: pi calls this factory once per
     // session and emits `session_shutdown` before tearing it down.
@@ -255,7 +275,12 @@ export default function (pi: ExtensionAPI) {
     pi.registerCommand("pi-claude-cli-status", {
       description: "Check that Claude Code is installed, logged in and up to date",
       handler: async (_args, ctx) => {
-        const { level, message } = describeCliAuthStatus(await authStatus.refresh());
+        const { level, message } = describeCliAuthStatus(
+          await cliAuthStatus({
+            ...process.env,
+            ...(await ctx.modelRegistry.getProviderAuth(PROVIDER_ID))?.env,
+          }).refresh(),
+        );
         ctx.ui.notify(message, level);
         const update = describeCliUpdate(await cliUpdate().check({ force: true }));
         ctx.ui.notify(update.message, update.level);
@@ -283,8 +308,10 @@ export default function (pi: ExtensionAPI) {
           // Both read the provider's settings through pi first, so the
           // launches, the probes and this check see the same installation.
           check: async ({ ctx, signal }) => {
-            await resolveProviderSettings(ctx);
-            return providerAuthCheck(await authStatus.status(signal));
+            const settings = await resolveProviderSettings(ctx);
+            return providerAuthCheck(
+              await cliAuthStatus({ ...process.env, ...settings }).status(signal),
+            );
           },
           resolve: async ({ ctx }) => {
             const env = await resolveProviderSettings(ctx);
