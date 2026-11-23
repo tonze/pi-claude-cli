@@ -50,12 +50,18 @@ function parseRules(text: string): Rules {
     throw new Error(
       'expected {"default": <path or null>, "directories": {<path>: <path or null>}}',
     );
-  const directories = Object.entries(data.directories).map(
-    ([path, value]) => [pathValue(path), selector(value)] as const,
-  );
+  const directories = new Map<string, string | undefined>();
+  for (const [name, value] of Object.entries(data.directories)) {
+    const path = pathValue(name);
+    const dir = statSync(path, { throwIfNoEntry: false });
+    if (dir && !dir.isDirectory()) throw new Error(`rule root is not a directory: ${path}`);
+    const key = dir ? realpathSync(path) : path;
+    if (directories.has(key)) throw new Error(`duplicate rule for ${key}`);
+    directories.set(key, selector(value));
+  }
   return {
     fallback: selector(data.default),
-    directories: directories.sort(([a], [b]) => b.length - a.length),
+    directories: [...directories].sort(([a], [b]) => b.length - a.length),
   };
 }
 

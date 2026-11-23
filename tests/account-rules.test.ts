@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -38,6 +46,18 @@ describe("account rules", () => {
     expect(() => accountDirectory(file, similar)).toThrow(/invalid JSON/);
     renameSync(file, file + ".away");
     expect(() => accountDirectory(file, similar)).toThrow(/PI_CLAUDE_CLI_ACCOUNTS_FILE/);
+  });
+
+  it("matches a physical cwd to a rule written through a symlink", () => {
+    const { root, file, save } = fixture();
+    const physical = join(root, "physical"),
+      alias = join(root, "alias");
+    mkdirSync(physical);
+    symlinkSync(physical, alias);
+    save({ default: null, directories: { [alias]: "/selected" } });
+    expect(accountDirectory(file, physical)).toBe("/selected");
+    save({ default: null, directories: { [alias]: null, [physical]: "/other" } });
+    expect(() => accountDirectory(file, physical)).toThrow(/duplicate rule/);
   });
 
   it("maps a linked checkout and its subdirectory to their main checkout", () => {
