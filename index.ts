@@ -22,11 +22,7 @@ import {
 import { registerApiProvider } from "@earendil-works/pi-ai/compat";
 import { getBuiltinModels as getModels } from "@earendil-works/pi-ai/providers/all";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import {
-  builtinProviderModels,
-  createModelRefresh,
-  type ProviderModel,
-} from "./src/account-models.ts";
+import { builtinProviderModels, type ProviderModel } from "./src/account-models.ts";
 import {
   type CliAuthStatusCache,
   createCliAuthStatusCache,
@@ -53,6 +49,13 @@ import {
   requestEnvironment,
   resolveProviderSettings,
 } from "./src/provider-env.ts";
+import {
+  createModelRefresh,
+  describeModelRefresh,
+  type ModelRefreshResult,
+  NETWORK_REFRESH_DELAY_MS,
+  waitUnlessAborted,
+} from "./src/model-refresh.ts";
 import { rewriteOverflowMessage } from "./src/overflow.ts";
 import type { ProviderRuntime } from "./src/provider-runtime.ts";
 import { endStreamWithError } from "./src/terminal-event.ts";
@@ -131,7 +134,14 @@ export default function (pi: ExtensionAPI) {
     // Until pi has refreshed (and on a pi without dynamic models) the list
     // is pi's whole Anthropic catalogue.
     const builtin = builtinProviderModels(catalogue).map(piModel);
-    let published: { key: string | undefined; models: typeof builtin } | undefined;
+    let published:
+      | { key: string | undefined; models: typeof builtin; result: ModelRefreshResult }
+      | undefined;
+    const currentPublication = () => {
+      if (!published) return undefined;
+      const current = installationSnapshot({ ...process.env, ...sessionSettings });
+      return published.key === claudeInstallationKey(current) ? published : undefined;
+    };
     // The probe is loaded on demand: it brings Effect with it.
     const probe = () => import("./src/model-probe.ts");
 
@@ -291,6 +301,25 @@ export default function (pi: ExtensionAPI) {
       },
     });
 
+    pi.registerCommand("pi-claude-cli-models", {
+      description: "Ask Claude Code again which models your account offers",
+      handler: async (_args, ctx) => {
+        const previous = published;
+        const { errors } = await ctx.modelRegistry.refresh({
+          providers: [PROVIDER_ID],
+          force: true,
+          allowNetwork: true,
+        });
+        const error = errors.get(PROVIDER_ID);
+        const current = currentPublication();
+        const { level, message } = describeModelRefresh(
+          current === previous ? undefined : current?.result,
+          error,
+        );
+        ctx.ui.notify(message, level);
+      },
+    });
+
     const nativeProvider: Provider = {
       id: PROVIDER_ID,
       name: PROVIDER_ID,
@@ -334,11 +363,7 @@ export default function (pi: ExtensionAPI) {
           toAuth: async () => ({ apiKey: "unused" }),
         },
       },
-      getModels: () => {
-        if (!published) return builtin;
-        const current = installationSnapshot({ ...process.env, ...sessionSettings });
-        return published.key === claudeInstallationKey(current) ? published.models : builtin;
-      },
+      getModels: () => currentPublication()?.models ?? builtin,
       // pi 1.x refreshes dynamic lists.
       refreshModels: async (context) => {
         // Pi restores offline models before resolving this provider’s auth context.
@@ -361,16 +386,23 @@ export default function (pi: ExtensionAPI) {
         const installation = createHash("sha256")
           .update(key ?? "default")
           .digest("hex");
-        const refreshModels = createModelRefresh(catalogue, {
-          installation,
-          version: async (signal) => (await probe()).probeCliVersion(signal, snapshot),
-          models: async (signal) => (await probe()).probeAccountModels(signal, snapshot),
-        });
-        const refreshed = (await refreshModels(context)).map(piModel);
+        // Pin both probes to this request's installation before the startup delay.
+        const refreshModels = createModelRefresh(
+          catalogue,
+          {
+            installation,
+            version: async (signal) => (await probe()).probeCliVersion(signal, snapshot),
+            models: async (signal) => (await probe()).probeAccountModels(signal, snapshot),
+          },
+          Date.now,
+          (signal) => waitUnlessAborted(NETWORK_REFRESH_DELAY_MS, signal),
+        );
+        const result = await refreshModels(context);
+        const refreshed = result.models.map(piModel);
         if (context.signal.aborted) return;
         await context.publish({
           update: () => {
-            published = { key, models: refreshed };
+            published = { key, models: refreshed, result };
           },
         });
       },

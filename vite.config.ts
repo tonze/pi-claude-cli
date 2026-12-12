@@ -34,8 +34,10 @@ export default defineConfig({
       include: [
         "src/account-models.ts",
         "src/cli-auth.ts",
+        "src/cli-tool-result.ts",
         "src/cli-update.ts",
         "src/event-bridge.ts",
+        "src/model-refresh.ts",
         "src/overflow.ts",
         "src/pi-context.ts",
         "src/provider-env.ts",

@@ -9,7 +9,7 @@
  * open until pi has run the tool.
  */
 
-import type { ImageContent, TextContent, Tool, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { Tool } from "@earendil-works/pi-ai";
 import { Option } from "effect";
 import {
   decodeMcpCancelledRequestId,
@@ -19,6 +19,7 @@ import {
   type McpResponse,
   type McpToolCall,
 } from "./cli-protocol.ts";
+import { MCP_MAX_RESULT_SIZE_CHARS } from "./cli-tool-result.ts";
 import { mcpToolName } from "./tool-mapping.ts";
 
 /** Name of the in-band server; the CLI prefixes tool names with it. */
@@ -42,6 +43,7 @@ export interface McpToolDefinition {
   readonly name: string;
   readonly description: string;
   readonly inputSchema: Tool["parameters"];
+  readonly _meta: { readonly "anthropic/maxResultSizeChars": number };
 }
 
 /**
@@ -56,6 +58,7 @@ export const mcpToolDefinitions = (tools: ReadonlyArray<Tool>): ReadonlyArray<Mc
       name: mcpToolName(tool.name),
       description: tool.description,
       inputSchema: tool.parameters,
+      _meta: { "anthropic/maxResultSizeChars": MCP_MAX_RESULT_SIZE_CHARS },
     }));
 
 /** The MCP tool result the CLI hands to the model. */
@@ -76,20 +79,6 @@ export const mcpToolErrorResult = (message: string): McpToolResult => ({
   content: [{ type: "text", text: message }],
   isError: true,
 });
-
-const mcpContentBlock = (block: TextContent | ImageContent): McpToolResult["content"][number] =>
-  block.type === "text"
-    ? { type: "text", text: block.text }
-    : { type: "image", data: block.data, mimeType: block.mimeType };
-
-/** pi's complete tool result, errors and images included, as an MCP result. */
-export const mcpToolResultFromPi = (message: ToolResultMessage): McpToolResult => {
-  const content = message.content.map(mcpContentBlock);
-  return {
-    content: content.length > 0 ? content : [{ type: "text", text: "" }],
-    isError: message.isError,
-  };
-};
 
 /** What the server does with one message from the CLI's MCP client. */
 export type McpServerAction =

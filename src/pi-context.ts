@@ -10,11 +10,8 @@ import {
   type Tool,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
-import type {
-  CliAssistantContentBlock,
-  CliTextOrImageBlock,
-  CliUserContentBlock,
-} from "./cli-protocol.ts";
+import type { CliAssistantContentBlock, CliUserContentBlock } from "./cli-protocol.ts";
+import { cliToolResult, textAndImageBlocks } from "./cli-tool-result.ts";
 import { replayableSignedThinking } from "./signed-thinking.ts";
 import { claudeToolName } from "./tool-mapping.ts";
 import { createToolCallIdMap, toolCallIdsOf } from "./tool-call-id.ts";
@@ -183,29 +180,6 @@ const MISSING_TOOL_RESULT_TEXT = "No result provided";
 const isArgumentRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Text and images of a pi message; the API rejects an empty text block. */
-function textAndImageBlocks(
-  content: Extract<Message, { role: "user" | "toolResult" }>["content"],
-): CliTextOrImageBlock[] {
-  if (typeof content === "string")
-    return content.length > 0 ? [{ type: "text", text: content }] : [];
-  const blocks: CliTextOrImageBlock[] = [];
-  for (const block of content) {
-    if (block.type === "text") {
-      if (block.text.length > 0) blocks.push({ type: "text", text: block.text });
-    } else
-      blocks.push({
-        type: "image",
-        source: {
-          type: "base64",
-          media_type: block.mimeType,
-          data: block.data,
-        },
-      });
-  }
-  return blocks;
-}
-
 /**
  * pi's history as the messages Claude itself would have recorded: assistant
  * turns as assistant messages with real `tool_use` blocks, tool results as
@@ -305,12 +279,7 @@ export function structuredReplay(
       const id = ids.toClaude(message.toolCallId);
       const content = textAndImageBlocks(message.content);
       if (unanswered.delete(id)) {
-        userContent().push({
-          tool_use_id: id,
-          type: "tool_result",
-          content: content.length > 0 ? content : [{ type: "text", text: "" }],
-          ...(message.isError ? { is_error: true as const } : {}),
-        });
+        userContent().push(cliToolResult(id, message));
       } else {
         // No tool call for it in the turn before (that turn failed, or the
         // history was edited): kept as a record, as the text import does.

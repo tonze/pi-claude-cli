@@ -7,12 +7,13 @@
  * catalogue, which owns everything pi needs and the CLI does not report:
  * context window, output limit, cost and thinking levels.
  *
- * Pure and free of Effect imports: `index.ts` loads this at pi start. The
- * probe that asks the CLI lives in `src/model-probe.ts` and is loaded only
- * when a refresh actually needs it.
+ * Pure and free of Effect imports: `index.ts` loads this at pi start. When
+ * the CLI is asked again and what a new answer may change is
+ * `src/model-refresh.ts`; the probe that asks it lives in
+ * `src/model-probe.ts` and is loaded only when a refresh actually needs it.
  */
 
-import type { Api, Model, RefreshModelsContext, ThinkingLevelMap } from "@earendil-works/pi-ai";
+import type { Api, Model, ThinkingLevelMap } from "@earendil-works/pi-ai";
 import { cliThinkingLevelMap } from "./thinking-config.ts";
 
 /** One entry of `models[]` in the CLI's `initialize` response. */
@@ -46,9 +47,6 @@ export interface ProviderModel {
   maxTokens: number;
   thinkingLevelMap?: ThinkingLevelMap;
 }
-
-/** How long a probed account list is served before the CLI is asked again. */
-export const ACCOUNT_MODELS_TTL_MILLIS = 24 * 60 * 60 * 1000;
 
 /** Claude Code's context-window marker on a model id: `claude-fable-5-1[1m]`. */
 const CONTEXT_MARKER = /\[([^\]]*)\]$/;
@@ -199,103 +197,4 @@ export function providerModelsFromStore(
     return model === undefined ? [] : [model];
   });
   return models.length > 0 ? models : undefined;
-}
-
-/** True while a stored list is recent enough to serve without asking the CLI. */
-export function isAccountModelsFresh(
-  stored: { readonly checkedAt?: number | undefined } | undefined,
-  nowMillis: number,
-): boolean {
-  const checkedAt = stored?.checkedAt;
-  return (
-    typeof checkedAt === "number" &&
-    nowMillis >= checkedAt &&
-    nowMillis - checkedAt < ACCOUNT_MODELS_TTL_MILLIS
-  );
-}
-
-/** The provider, api and base-url id the persisted models are recorded under. */
-const PROVIDER_ID = "pi-claude-cli";
-
-/** What a model refresh needs from pi; a subset, so tests can supply it. */
-export type ModelRefreshContext = Pick<
-  RefreshModelsContext,
-  "allowNetwork" | "force" | "signal" | "stored" | "publish"
->;
-
-/** What a refresh asks the installed CLI. */
-export interface AccountModelsProbe {
-  /** Installation id for persisted model lists. */
-  readonly installation?: string;
-  /** The CLI's version, or undefined when there is no usable CLI. */
-  readonly version: (signal: AbortSignal) => Promise<string | undefined>;
-  /** The models the account offers, as the CLI reports them. */
-  readonly models: (signal: AbortSignal) => Promise<ReadonlyArray<CliAccountModel>>;
-}
-
-/**
- * What the stored list records about the CLI that produced it, in the store's
- * `etag` field. The CLI's list depends on its version (Haiku 5.5 is listed
- * from Claude Code 2.1.293 on), so a different version means a stale list.
- */
-export const cliVersionTag = (version: string): string => `claude-code/${version}`;
-
-/**
- * Build the provider's `refreshModels` for pi 1.x.
- *
- * The list is the account's, as the CLI reports it, joined with pi's
- * catalogue. pi persists it, so a session starts from the stored list
- * without launching anything. The CLI is asked again once the stored list is
- * a day old, the installed CLI is not the version that produced it, or pi
- * forces a refresh. Whenever the CLI cannot be asked or names no model, the
- * stored list is kept, and without one the whole built-in catalogue is.
- */
-export function createModelRefresh(
-  catalogue: ReadonlyArray<CatalogueModel>,
-  probe: AccountModelsProbe,
-  now: () => number = Date.now,
-): (context: ModelRefreshContext) => Promise<ProviderModel[]> {
-  return async (context) => {
-    const saved =
-      context.stored?.etag?.split("@")[1] === probe.installation ? context.stored : undefined;
-    const stored = providerModelsFromStore(catalogue, saved);
-    const fallback = stored ?? builtinProviderModels(catalogue);
-    if (!context.allowNetwork) return fallback;
-    try {
-      const version = await probe.version(context.signal);
-      // No CLI to ask; a call would report the missing CLI itself.
-      if (version === undefined) return fallback;
-      const tag = cliVersionTag(version) + (probe.installation ? `@${probe.installation}` : "");
-      if (
-        stored !== undefined &&
-        context.force !== true &&
-        context.stored?.etag === tag &&
-        isAccountModelsFresh(context.stored, now())
-      )
-        return stored;
-      // The first run of a CLI version answers before it has fetched the
-      // account's feature flags, and those list the newest models: 2.1.326's
-      // first answer after `claude update` lacked Fable 5.2 (13 models, then
-      // 14). That run fetches the flags, so on a version change the second
-      // answer is the one kept.
-      if (context.stored?.etag !== tag) await probe.models(context.signal);
-      const models = providerModelsForAccount(catalogue, await probe.models(context.signal));
-      if (models === undefined) return fallback;
-      await context.publish({
-        persist: {
-          models: models.map((model) => ({
-            ...model,
-            api: PROVIDER_ID,
-            provider: PROVIDER_ID,
-            baseUrl: PROVIDER_ID,
-          })),
-          checkedAt: now(),
-          etag: tag,
-        },
-      });
-      return models;
-    } catch {
-      return fallback;
-    }
-  };
 }

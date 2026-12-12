@@ -60,6 +60,20 @@ describe("the CLI's child-only environment", () => {
     expect(env.CLAUDE_CODE_EXTRA_BODY).toBeUndefined();
   });
 
+  it("turns off the silent-turn reminder, which a history import cannot replay", () => {
+    // The reminder is a mid-conversation system message only the warm CLI
+    // holds; a fresh process importing pi's history lacks it, so its request
+    // differs from that message on and the prompt cache is missed.
+    expect(env.CLAUDE_CODE_SILENT_TURN_REMINDER).toBe("0");
+  });
+
+  it("lifts the CLI's tool output limit, so pi's results reach the model whole", () => {
+    // Past the limit the CLI replaces a result with a pointer to a file the
+    // model cannot read, and a history import, which sends the whole result,
+    // misses the prompt cache from there. Nine digits is the most it takes.
+    expect(env.MAX_MCP_OUTPUT_TOKENS).toMatch(/^\d{9}$/);
+  });
+
   it("passes the MCP tool timeout through and keeps the isolation switches", () => {
     expect(env.MCP_TOOL_TIMEOUT).toBe("3600000");
     expect(env.CLAUDE_CODE_DISABLE_CLAUDE_MDS).toBe("1");

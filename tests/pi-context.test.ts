@@ -280,7 +280,7 @@ describe("structuredReplay", () => {
           {
             type: "tool_result",
             tool_use_id: "toolu_01a",
-            content: [{ type: "text", text: "ENOENT" }],
+            content: "ENOENT",
             is_error: true,
           },
         ],
@@ -392,7 +392,7 @@ describe("structuredReplay", () => {
     expect(frames?.[1]?.content[0]).toMatchObject({ input: {} });
   });
 
-  it("drops empty text and gives an empty tool result one empty text block", () => {
+  it("drops empty text and gives an empty tool result the CLI's no-output text", () => {
     const frames = replay([
       user("go"),
       assistant([
@@ -408,7 +408,7 @@ describe("structuredReplay", () => {
       {
         type: "tool_result",
         tool_use_id: "toolu_01a",
-        content: [{ type: "text", text: "" }],
+        content: "(mcp__custom-tools__read completed with no output)",
       },
     ]);
   });
