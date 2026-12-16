@@ -232,7 +232,15 @@ export default function (pi: ExtensionAPI) {
       const snapshot = await commandSnapshot(ctx);
       const checker = cliUpdate(snapshot);
       const check = await checker.check({ force: requested });
-      if (!requested && (check === undefined || !check.updateAvailable || check.declined)) return;
+      if (!requested) {
+        if (check?.updateAvailable && !check.declined) {
+          ctx.ui.notify(
+            `Claude Code ${check.installed} is installed; ${check.available} is out. Run /pi-claude-cli-update to update.`,
+            "info",
+          );
+        }
+        return;
+      }
       const { level, message } = describeCliUpdate(check);
       if (check === undefined || !check.updateAvailable) {
         ctx.ui.notify(message, level);
