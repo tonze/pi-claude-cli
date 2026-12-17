@@ -6,7 +6,7 @@
  * first appears in Claude Code 2.1.321. An outdated CLI therefore hides
  * models from pi's list with no hint why, so at pi start the provider
  * compares the installed version with the newest one published on npm and
- * offers to run `claude update`.
+ * points to `/pi-claude-cli-update` when a newer version is out.
  *
  * The published versions are asked of the npm registry at most once a day
  * and kept in `cli-update.json` under the state directory, with the version

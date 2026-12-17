@@ -688,6 +688,16 @@ const SCENARIOS: ReadonlyArray<Scenario> = [
     { command: { _tag: "Script", path: "scripts/scenarios/trace-default.ts" } },
   ),
   scenario(
+    "update-notice",
+    "startup announces a newer Claude Code without asking for confirmation",
+    [],
+    { command: { _tag: "Script", path: "tests/e2e/update-notice.mjs" } },
+  ),
+  scenario("update-declined", "startup stays quiet about a declined Claude Code version", [], {
+    command: { _tag: "Script", path: "tests/e2e/update-notice.mjs" },
+    env: { CLAUDE_STUB_DECLINED_VERSION: "10.0.0" },
+  }),
+  scenario(
     "print-mode-exit",
     "real pi in print mode loads the provider lazily and exits with a process parked",
     [
