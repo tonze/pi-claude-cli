@@ -259,6 +259,24 @@ const SCENARIOS: ReadonlyArray<Scenario> = [
       [...episode(), ...count(2), "--distinct", "pid"],
     ],
   ),
+  scenario(
+    "answered-elsewhere",
+    "a process that missed a turn another process answered is replaced, and the history imported",
+    [
+      [...episode("mode=spawn", "spawnReason=noParked"), ...count(2)],
+      [...episode("mode=spawn", "spawnReason=history"), ...count(1)],
+      [...span("ClaudeProcess.retire", "cause=history"), ...count(1)],
+    ],
+  ),
+  scenario(
+    "failed-before-launch",
+    "a message whose call failed before it reached a process is part of the next import",
+    [
+      [...episode("mode=spawn", "spawnReason=history"), ...count(1)],
+      [...episode("mode=turn"), ...count(0)],
+      [...span("ClaudeCli.spawn"), ...count(2)],
+    ],
+  ),
   scenario("changed-prompt", "a changed system prompt retires the process", [
     [...episode("mode=spawn", "spawnReason=signature.prompt"), ...count(1)],
     [...span("ClaudeProcess.retire", "cause=signature"), ...count(1)],

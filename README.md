@@ -91,6 +91,7 @@ The next call continues the same process only when its results are exactly the c
 ```text
 on(model call)
   if the parked process acknowledged exactly this history's prefix
+     and no answer follows that prefix
      and its installation, model, prompt and cwd match
     send only what is new                        # warm
   else
