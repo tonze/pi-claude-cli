@@ -145,8 +145,9 @@ export const requestAccountModels = Effect.fn("ModelProbe.requestAccountModels",
         ChildProcess.make(env.PI_CLAUDE_CLI_COMMAND, PROBE_ARGUMENTS, {
           ...childEnvironment(environment, probeEnvironment(env)),
           stdin: Stream.fromQueue(outbound).pipe(Stream.encodeText),
-          // Its own process group, killed as one when the scope closes.
-          detached: true,
+          // Its own process group, killed as one when the scope closes. A host's stays in the host's
+          // group, so whatever ends that group ends the probe.
+          detached: environment === undefined,
           killSignal: "SIGKILL",
         }),
       );

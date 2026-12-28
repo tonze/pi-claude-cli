@@ -48,6 +48,12 @@ export interface HostRuntime {
     context: Context | TranscriptContext,
     options: HostRequestOptions,
   ) => void;
+  /**
+   * End the Claude process parked for the session a request named, also one that waits for a tool
+   * result, and wait until it is gone. Does nothing when none is parked; a request still running
+   * ends by its own signal.
+   */
+  readonly retireSession: (sessionId: string) => Promise<void>;
   /** End every Claude process. The runtime cannot be used again. */
   readonly dispose: () => Promise<void>;
 }
@@ -55,7 +61,11 @@ export interface HostRuntime {
 /** Start a runtime; the first request builds it. */
 export function startHostRuntime(): HostRuntime {
   const runtime = startProviderRuntime(undefined, { PI_CLAUDE_CLI_TRACE: "off" });
-  return { request: runtime.startEpisode, dispose: runtime.dispose };
+  return {
+    request: runtime.startEpisode,
+    retireSession: runtime.retireSession,
+    dispose: runtime.dispose,
+  };
 }
 
 /** What `claude --version` says: none when it is missing or prints no version. */

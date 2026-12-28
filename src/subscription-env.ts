@@ -69,7 +69,10 @@ export interface ClaudeInstallation {
   readonly command: string;
   /** `CLAUDE_CONFIG_DIR`; undefined is the CLI's default, whatever this process inherited. */
   readonly configDir: string | undefined;
-  /** All the CLI inherits, in place of this process's environment. */
+  /**
+   * All the CLI inherits, in place of this process's environment, less the variables that would move
+   * it off the subscription.
+   */
   readonly environment: Readonly<Record<string, string | undefined>>;
 }
 
@@ -83,7 +86,7 @@ export function childEnvironment(
 ): { readonly extendEnv: boolean; readonly env: Record<string, string | undefined> } {
   return environment === undefined
     ? { extendEnv: true, env: { ...own } }
-    : { extendEnv: false, env: { ...environment, ...own } };
+    : { extendEnv: false, env: { ...withoutSubscriptionOverrides(environment), ...own } };
 }
 
 /**

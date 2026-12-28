@@ -241,7 +241,7 @@ export const runEpisode = Effect.fn("episode", { root: true })(function* (input:
     });
     if (charged && !allowUsageCredits)
       return yield* new UsageCreditsChargeError({
-        message: usageCreditsChargeMessage(info),
+        message: usageCreditsChargeMessage(info, options.installation === undefined),
       });
   });
 

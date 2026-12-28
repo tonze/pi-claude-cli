@@ -13,15 +13,20 @@ import {
   createAssistantMessageEventStream,
   type Message,
   type Model,
+  type Tool,
 } from "@earendil-works/pi-ai";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import * as NodeRuntime from "@effect/platform-node-shared/NodeRuntime";
+import { Type } from "typebox";
 import { Config, Data, Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { launchEnvironment } from "../../src/claude-cli.ts";
 import { probeEnvironment } from "../../src/model-probe.ts";
 import { nodeChildProcessSpawnerLayer, nodeFileSystemLayer } from "../../src/node-platform.ts";
-import type { ClaudeInstallation } from "../../src/subscription-env.ts";
+import {
+  type ClaudeInstallation,
+  withoutSubscriptionOverrides,
+} from "../../src/subscription-env.ts";
 
 class HostEntryCheckFailed extends Data.TaggedError("HostEntryCheckFailed")<{
   readonly message: string;
@@ -33,6 +38,7 @@ const check = (condition: boolean, message: string) =>
 const decodeLaunch = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Struct({
+      pid: Schema.Number,
       args: Schema.Array(Schema.String),
       names: Schema.Array(Schema.String),
       configDir: Schema.NullOr(Schema.String),
@@ -40,18 +46,38 @@ const decodeLaunch = Schema.decodeUnknownEffect(
   ),
 );
 
-/** What a launch may add to the host's environment; macOS adds the last one itself. */
+/**
+ * What a launch may add to the host's environment: not the variables it only removes, whose value is
+ * undefined. macOS adds the last one itself.
+ */
 const OWN_VARIABLES = [
-  ...Object.keys(launchEnvironment("")),
-  ...Object.keys(
-    probeEnvironment({
+  ...Object.entries({
+    ...probeEnvironment({
       XDG_STATE_HOME: undefined,
       PI_CLAUDE_CLI_COMMAND: "",
       CLAUDE_CONFIG_DIR: undefined,
     }),
-  ),
+    ...launchEnvironment(""),
+  }).flatMap(([name, value]) => (value === undefined ? [] : [name])),
+  "CLAUDE_CONFIG_DIR",
   "__CF_USER_TEXT_ENCODING",
 ];
+
+const readTool: Tool = {
+  name: "read",
+  description: "Stub read tool",
+  parameters: Type.Object({ path: Type.String() }),
+};
+
+const SESSION_ID = "host-session";
+
+const isRunning = (pid: number): boolean => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
 
 const main = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -88,6 +114,8 @@ const main = Effect.gen(function* () {
       PATH: process.env.PATH,
       HOME: work,
       CLAUDE_STUB_LAUNCHES_FILE: launchesFile,
+      // Not even the host's own may move the CLI off the subscription.
+      ANTHROPIC_AUTH_TOKEN: "scenario-must-not-leak",
     },
   };
   const launches = Effect.gen(function* () {
@@ -122,8 +150,8 @@ const main = Effect.gen(function* () {
       runtime.request(
         stream,
         model,
-        { systemPrompt: "You are a scenario.", messages: [...messages] },
-        { sessionId: "host-session", cwd: work, installation: on },
+        { systemPrompt: "You are a scenario.", tools: [readTool], messages: [...messages] },
+        { sessionId: SESSION_ID, cwd: work, installation: on },
       );
       const answer = await stream.result();
       messages.push(answer);
@@ -157,15 +185,28 @@ const main = Effect.gen(function* () {
     yield* expectAnswer({ ...installation, configDir: undefined, environment: inherited }, 3);
     const charged = yield* say("overage", installation);
     yield* check(
-      charged.stopReason === "error" && charged.errorMessage?.includes("billing") === true,
+      charged.stopReason === "error" &&
+        charged.errorMessage?.includes("billing") === true &&
+        !charged.errorMessage.includes("PI_CLAUDE_CLI_"),
       `expected usage credits refused, got ${charged.stopReason}: ${charged.errorMessage}`,
     );
+    // The host gives up on a tool call: nothing would answer the process that waits for it.
+    const asked = yield* say("please tool:read", installation);
+    const waiting = (yield* launches).at(-1)?.pid ?? 0;
+    yield* check(
+      asked.stopReason === "toolUse" && isRunning(waiting),
+      `expected a process waiting for a tool result, got ${asked.stopReason}`,
+    );
+    yield* Effect.promise(() => runtime.retireSession("another-session"));
+    yield* check(isRunning(waiting), "expected another session's process to be left alone");
+    yield* Effect.promise(() => runtime.retireSession(SESSION_ID));
+    yield* check(!isRunning(waiting), "expected retireSession to end the waiting process");
   });
   yield* calls.pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
 
   const allowed = new Set([
     ...OWN_VARIABLES,
-    ...Object.keys(installation.environment),
+    ...Object.keys(withoutSubscriptionOverrides(installation.environment)),
     "SCENARIO_HOST_VARIABLE",
   ]);
   const all = yield* launches;
@@ -175,7 +216,9 @@ const main = Effect.gen(function* () {
       `expected a launch with ${flag}`,
     );
   for (const { args, names } of all) {
-    const leaked = names.filter((name) => !allowed.has(name));
+    // A model call gets the relay's address, which the provider sets itself.
+    const relayed = args.includes("--session-id") ? "ANTHROPIC_BASE_URL" : undefined;
+    const leaked = names.filter((name) => !allowed.has(name) && name !== relayed);
     yield* check(leaked.length === 0, `\`claude ${args[0]}\` got ${leaked.join(", ")}`);
   }
 });

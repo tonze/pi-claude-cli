@@ -276,10 +276,12 @@ runtime.request(stream, model, context, {
     environment: { HOME: "/Users/me", USER: "me", PATH: "/usr/bin:/bin" },
   },
 });
-await runtime.dispose(); // ends its Claude processes
+await stream.result();
+await runtime.retireSession(sessionId); // when the session ends, or a tool call is abandoned
+await runtime.dispose(); // when the host stops: ends every Claude process
 ```
 
-The host names the installation on every request. Claude Code gets `environment` and the variables pi-claude-cli sets itself, and nothing else from the host's process. The `PI_CLAUDE_CLI_*` settings are not read, calls charged to usage credits end with an error, and no traces are written. A request with a different command, directory or environment starts a fresh process. `installedVersion` and `accountModels` ask an installation for its version and its models.
+The host names the installation on every request. Claude Code gets `environment` and the variables pi-claude-cli sets itself, and nothing else from the host's process. Variables that would move it off the subscription, such as `ANTHROPIC_API_KEY`, are dropped from `environment` too. The `PI_CLAUDE_CLI_*` settings are not read, calls charged to usage credits end with an error, and no traces are written. A request with a different command, directory or environment starts a fresh process. `installedVersion` and `accountModels` ask an installation for its version and its models.
 
 ## Development
 

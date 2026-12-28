@@ -39,7 +39,7 @@ describe("a host's environment", () => {
     const own = { CLAUDE_CONFIG_DIR: undefined, DISABLE_COMPACT: "1" };
     expect(childEnvironment(undefined, own)).toEqual({ extendEnv: true, env: own });
     const child = childEnvironment(
-      { PATH: "/bin", CLAUDE_CONFIG_DIR: "/other", DISABLE_COMPACT: "0" },
+      { PATH: "/bin", ANTHROPIC_API_KEY: "sk", CLAUDE_CONFIG_DIR: "/other", DISABLE_COMPACT: "0" },
       own,
     );
     expect(child).toEqual({ extendEnv: false, env: { PATH: "/bin", ...own } });
