@@ -1,6 +1,6 @@
 # Pi-owned context and execution
 
-This is the only execution path in this fork. Upstream's `legacy` observer path and the `PI_CLAUDE_CLI_CONTEXT` switch are removed.
+This is the only execution path. The earlier `legacy` observer path and the `PI_CLAUDE_CLI_CONTEXT` switch are removed.
 
 ## Request contract
 

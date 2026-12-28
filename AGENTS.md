@@ -1,8 +1,8 @@
 # pi-claude-cli
 
-Fork of `agustinsacco/pi-claude-cli` (remote `upstream`). A pi provider that uses the official Claude Code CLI for subscription authentication and model access. No build step: pi loads `index.ts` and its TypeScript imports.
+Tom's repository, `tonze/pi-claude-cli` (remote `origin`). It continues `dmmulroy/pi-claude-cli`, which is no longer public, and has no upstream to merge from; the README names where it comes from. A pi provider that uses the official Claude Code CLI for subscription authentication and model access. No build step: pi loads `index.ts` and its TypeScript imports.
 
-This fork has **one** execution path: pi owns the prompt, tools, conversation and compaction. Upstream's legacy "observer" path (native Claude tools, `--resume`, tool markers, sub-agent tracking, `PI_CLAUDE_CLI_CONTEXT`) is deleted here, and the provider is rewritten on Effect 4, so upstream changes do not merge cleanly and usually should not be merged at all.
+There is **one** execution path: pi owns the prompt, tools, conversation and compaction. The legacy "observer" path of the earlier projects (native Claude tools, `--resume`, tool markers, sub-agent tracking, `PI_CLAUDE_CLI_CONTEXT`) is deleted here, and the provider is rewritten on Effect 4, so changes from their repositories do not merge cleanly and usually should not be merged at all.
 
 Read [README.md](README.md), [docs/CONTEXT-POLICY.md](docs/CONTEXT-POLICY.md) and [docs/coding-standards.md](docs/coding-standards.md) before changing behavior. [effect-rewrite.md](effect-rewrite.md) is the design record: why each Effect primitive was chosen, what was tested, and where the plan was wrong.
 
@@ -45,7 +45,7 @@ node scripts/scenarios.ts --keep warm-turn    # one scenario; keeps its trace fi
 - `src/provider-runtime.ts`: the `ManagedRuntime`, one per extension instance, and the boundary with pi. An episode is one fiber; pi's abort signal interrupts it; its single exit becomes exactly one of `done`, `error`, `aborted`.
 - `src/episode.ts`: one pi model call. Take or launch a process, stream, hand tool calls to pi, park or retire.
 - `src/episode-mode.ts`: pure decision between `spawn`, `turn` and `handoff`, and the launch signature.
-- `src/host.ts`: the entry for hosts other than pi's extension loader, such as a Pi Roam plugin; no Effect types. `vp run build` compiles it to `dist/host.mjs` (`pack` in `vite.config.ts`), exported as `@saccolabs/pi-claude-cli/host`. Every request and probe names a `ClaudeInstallation`: command, configuration directory and the whole environment the CLI inherits. With one, no provider setting is read, no variable of this process reaches the CLI, usage credits are refused and no trace is written; without one, nothing differs from pi's use. pi never loads this file or `dist/`. Scenario `host-entry` runs the compiled file.
+- `src/host.ts`: the entry for hosts other than pi's extension loader, such as a Pi Roam plugin; no Effect types. `vp run build` compiles it to `dist/host.mjs` (`pack` in `vite.config.ts`), exported as `@tonze/pi-claude-cli/host`. Every request and probe names a `ClaudeInstallation`: command, configuration directory and the whole environment the CLI inherits. With one, no provider setting is read, no variable of this process reaches the CLI, usage credits are refused and no trace is written; without one, nothing differs from pi's use. pi never loads this file or `dist/`. Scenario `host-entry` runs the compiled file.
 - `src/claude-process-pool.ts`: launches processes and parks one per pi session. Its scope is the parent of every process scope.
 - `src/claude-process.ts`: one CLI process and everything it owns, in one scope. The stdout reader answers permission and MCP requests whether or not an episode is attached. `retire` closes the scope.
 - `src/claude-cli.ts`: launch flags and environment, over Effect's Node `ChildProcessSpawner`. Replaces Claude Code's prompt, disables native tools and session persistence, preserves explicit host guards and OAuth. Never use `--bare`.
@@ -94,4 +94,4 @@ node scripts/scenarios.ts --keep warm-turn    # one scenario; keeps its trace fi
 
 ## Installing a change
 
-pi installs this package from git (`git:github.com/dmmulroy/pi-claude-cli` in `home/.pi/agent/settings.json` of the dotfiles repo). A change is live only after it is pushed and pi has updated the package. To exercise the working tree, use `pi -ne -e <repo>` as `scripts/e2e-stub.sh` does.
+pi installs this package from git, pinned to a commit: `git:github.com/tonze/pi-claude-cli@<commit>` in `~/.pi/agent/settings.json`. `pi update` does not move a pinned commit, so a change is live only after it is pushed, the commit in the settings is changed and pi has installed it. To exercise the working tree, use `pi -ne -e <repo>` as `scripts/e2e-stub.sh` does.

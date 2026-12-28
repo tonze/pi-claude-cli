@@ -1,5 +1,5 @@
 {
-  "name": "@saccolabs/pi-claude-cli",
+  "name": "@tonze/pi-claude-cli",
   "version": "0.12.0",
   "private": true,
   "description": "Pi coding agent extension that routes LLM calls through the Claude Code CLI",
@@ -9,7 +9,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/dmmulroy/pi-claude-cli"
+    "url": "https://github.com/tonze/pi-claude-cli"
   },
   "files": [
     "index.ts",

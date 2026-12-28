@@ -14,13 +14,13 @@ flowchart LR
     provider -- "text, thinking, tool calls" --> pi
 ```
 
-A fork of [`agustinsacco/pi-claude-cli`](https://github.com/agustinsacco/pi-claude-cli), rewritten on Effect 4 with one execution path. It borrows ideas from pi's own [`pi-claude-code`](https://github.com/earendil-works/pi-claude-code).
+This project continues Dillon Mulroy's `dmmulroy/pi-claude-cli`, which is no longer public. His version was a rewrite, on Effect 4 and with one execution path, of [`agustinsacco/pi-claude-cli`](https://github.com/agustinsacco/pi-claude-cli), which goes back to Rebecca Chernoff's [`rchern/pi-claude-cli`](https://github.com/rchern/pi-claude-cli). Thank you to Dillon, Agustin and Rebecca for the work this is built on. Some ideas come from pi's own [`pi-claude-code`](https://github.com/earendil-works/pi-claude-code).
 
 ## Quick start
 
 ```bash
 claude auth login                                  # Claude Code 2.1.265 or newer
-pi install git:github.com/dmmulroy/pi-claude-cli
+pi install git:github.com/tonze/pi-claude-cli
 ```
 
 Then run `/model` in pi and pick a model under `pi-claude-cli`.
@@ -261,10 +261,10 @@ vp run trace -- open             # spans that never ended
 
 ## Using it outside pi's extension loader
 
-`@saccolabs/pi-claude-cli/host` runs the same provider in another program, such as a Pi Roam plugin. It is one compiled file that loads only Node's own modules. pi does not use it. The package is not on npm and the file is not in git, so build it from a checkout with `vp run build`, which writes `dist/host.mjs` and its types.
+`@tonze/pi-claude-cli/host` runs the same provider in another program, such as a Pi Roam plugin. It is one compiled file that loads only Node's own modules. pi does not use it. The package is not on npm and the file is not in git, so build it from a checkout with `vp run build`, which writes `dist/host.mjs` and its types.
 
 ```ts
-import { startHostRuntime } from "@saccolabs/pi-claude-cli/host";
+import { startHostRuntime } from "@tonze/pi-claude-cli/host";
 
 const runtime = startHostRuntime();
 runtime.request(stream, model, context, {
