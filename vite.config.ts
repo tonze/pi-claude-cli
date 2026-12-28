@@ -52,6 +52,16 @@ export default defineConfig({
       thresholds: { lines: 92, functions: 92, branches: 85, statements: 92 },
     },
   },
+  // The one compiled entry (`src/host.ts`); pi itself loads the sources.
+  pack: {
+    entry: { host: "src/host.ts" },
+    platform: "node",
+    dts: { sourcemap: false },
+    sourcemap: false,
+    deps: { alwaysBundle: [/./], dts: { neverBundle: [/^@earendil-works\//] } },
+    // effect reads `import.meta.env`, which a script a host evaluates does not have.
+    define: { "import.meta": "{}" },
+  },
   run: {
     cache: { scripts: false, tasks: true },
   },

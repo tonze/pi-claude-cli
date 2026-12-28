@@ -31,6 +31,13 @@ describe("usageCreditsChargeMessage", () => {
     expect(message).toContain(`${ALLOW_USAGE_CREDITS_ENV}=1`);
   });
 
+  it("names no setting to a host, whose requests read none", () => {
+    const message = usageCreditsChargeMessage({ isUsingOverage: true }, false);
+    expect(message).toMatch(NOT_RETRIED);
+    expect(message).toContain("claude.ai/settings/usage");
+    expect(message).not.toContain(ALLOW_USAGE_CREDITS_ENV);
+  });
+
   it("says unknown for a status the CLI did not give", () => {
     expect(usageCreditsChargeMessage({ isUsingOverage: true })).toContain(
       "rate limit status unknown)",

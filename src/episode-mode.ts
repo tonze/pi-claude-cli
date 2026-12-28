@@ -20,6 +20,8 @@ import { cliTakesToolResultWhole } from "./cli-tool-result.ts";
 export interface LaunchSignature {
   readonly command: string;
   readonly configDir: string | undefined;
+  /** Of the environment a host passed (`environmentHash`); undefined runs on this process's. */
+  readonly environmentHash: string | undefined;
   readonly model: string;
   readonly prompt: string;
   readonly cwd: string;
@@ -107,6 +109,7 @@ export const latestAssistantIsForeign = (messages: ReadonlyArray<Message>): bool
 const SIGNATURE_KEYS = [
   "command",
   "configDir",
+  "environmentHash",
   "model",
   "prompt",
   "cwd",
@@ -141,7 +144,9 @@ export const decideEpisodeMode = (
     acknowledged,
     (checkpoint) =>
       request.messages.length >= checkpoint.length &&
-      request.historyHashOfPrefix(checkpoint.length) === checkpoint.hash,
+      request.historyHashOfPrefix(checkpoint.length) === checkpoint.hash &&
+      // An answer after the prefix is not this process's: it never saw that turn.
+      !request.messages.slice(checkpoint.length).some((message) => message.role === "assistant"),
   );
   if (!historyMatches) return spawn("history");
 

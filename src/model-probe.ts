@@ -15,7 +15,12 @@
 import { type Cause, Duration, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { CliAccountModel } from "./account-models.ts";
-import { installationSnapshot, SUBSCRIPTION_OVERRIDE_ENV_VARS } from "./subscription-env.ts";
+import {
+  childEnvironment,
+  type ClaudeInstallation,
+  installationSnapshot,
+  SUBSCRIPTION_OVERRIDE_ENV_VARS,
+} from "./subscription-env.ts";
 import { parseCliVersion } from "./cli-requirements.ts";
 import { nodeChildProcessSpawnerLayer } from "./node-platform.ts";
 import { tracingLayer } from "./tracing.ts";
@@ -132,17 +137,17 @@ export const initializeRequestLine = (): string =>
  *   killed) when this returns.
  */
 export const requestAccountModels = Effect.fn("ModelProbe.requestAccountModels", { root: true })(
-  function* (env = installationSnapshot()) {
+  function* (env = installationSnapshot(), environment?: ClaudeInstallation["environment"]) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const outbound = yield* Queue.unbounded<string, Cause.Done>();
     const answer = Effect.gen(function* () {
       const handle = yield* spawner.spawn(
         ChildProcess.make(env.PI_CLAUDE_CLI_COMMAND, PROBE_ARGUMENTS, {
-          extendEnv: true,
-          env: probeEnvironment(env),
+          ...childEnvironment(environment, probeEnvironment(env)),
           stdin: Stream.fromQueue(outbound).pipe(Stream.encodeText),
-          // Its own process group, killed as one when the scope closes.
-          detached: true,
+          // Its own process group, killed as one when the scope closes. A host's stays in the host's
+          // group, so whatever ends that group ends the probe.
+          detached: environment === undefined,
           killSignal: "SIGKILL",
         }),
       );
@@ -188,13 +193,12 @@ const VERSION_TIMEOUT = Duration.seconds(5);
  */
 export const requestCliVersion = Effect.fn("ModelProbe.requestCliVersion", {
   root: true,
-})(function* (env = installationSnapshot()) {
+})(function* (env = installationSnapshot(), environment?: ClaudeInstallation["environment"]) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const version = yield* spawner
     .string(
       ChildProcess.make(env.PI_CLAUDE_CLI_COMMAND, ["--version"], {
-        extendEnv: true,
-        env: { CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR },
+        ...childEnvironment(environment, { CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR }),
         stdin: "ignore",
         detached: false,
         killSignal: "SIGKILL",
@@ -211,15 +215,23 @@ export const requestCliVersion = Effect.fn("ModelProbe.requestCliVersion", {
   return version;
 });
 
-const probeLayer = Layer.merge(nodeChildProcessSpawnerLayer, tracingLayer);
+/** The probes' services; a host that passes its environment gets no trace files. */
+const probeLayer = (environment: ClaudeInstallation["environment"] | undefined) =>
+  environment === undefined
+    ? Layer.merge(nodeChildProcessSpawnerLayer, tracingLayer)
+    : nodeChildProcessSpawnerLayer;
 
 /** The installed CLI's version, for `index.ts`; undefined when there is none. */
 export const probeCliVersion = (
-  signal: AbortSignal,
+  signal: AbortSignal | undefined,
   env = installationSnapshot(),
+  environment?: ClaudeInstallation["environment"],
 ): Promise<string | undefined> =>
   Effect.runPromise(
-    requestCliVersion(env).pipe(Effect.map(Option.getOrUndefined), Effect.provide(probeLayer)),
+    requestCliVersion(env, environment).pipe(
+      Effect.map(Option.getOrUndefined),
+      Effect.provide(probeLayer(environment)),
+    ),
     { signal },
   );
 
@@ -228,9 +240,13 @@ export const probeCliVersion = (
  * probe and its process.
  */
 export const probeAccountModels = (
-  signal: AbortSignal,
+  signal: AbortSignal | undefined,
   env = installationSnapshot(),
+  environment?: ClaudeInstallation["environment"],
 ): Promise<ReadonlyArray<CliAccountModel>> =>
-  Effect.runPromise(requestAccountModels(env).pipe(Effect.provide(probeLayer)), {
-    signal,
-  });
+  Effect.runPromise(
+    requestAccountModels(env, environment).pipe(Effect.provide(probeLayer(environment))),
+    {
+      signal,
+    },
+  );

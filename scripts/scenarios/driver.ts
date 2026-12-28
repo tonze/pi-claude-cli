@@ -291,6 +291,23 @@ const stdinFrames = Effect.gen(function* () {
   );
 });
 
+/** The latest process was given each of these user texts, in order. */
+const expectLatestImport = (texts: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const frames = yield* stdinFrames;
+    const start = frames.findLastIndex((frame) =>
+      frame.content.some((block) => block.text === texts[0]),
+    );
+    const got = frames
+      .slice(start)
+      .filter((frame) => frame.type === "user")
+      .flatMap((frame) => frame.content.map((block) => block.text));
+    yield* expect(
+      got.join("|") === texts.join("|"),
+      `expected Claude to get ${texts.join(", ")}, got ${got.join(", ")}`,
+    );
+  });
+
 const toolRoundTrip = (session: ScenarioSession) =>
   Effect.gen(function* () {
     const asked = yield* session.say("please tool:read");
@@ -431,8 +448,15 @@ const scenarios: Record<
       // A second call of the same session while the first is in flight.
       const first = yield* Effect.forkChild(session.call());
       yield* Effect.sleep("150 millis");
-      yield* expectDone(yield* session.call(), "PORT-OK");
+      const aside = yield* session.call();
+      yield* expectDone(aside, "PORT-OK");
       yield* expectDone(yield* Fiber.join(first), "PORT-OK");
+      // pi runs one call of a conversation at a time. One beside it, such as a summary, never
+      // leaves its answer in the history.
+      yield* session.update((current) => ({
+        ...current,
+        messages: current.messages.filter((message) => message !== aside),
+      }));
       // The owner's process is still the session's.
       yield* expectDone(yield* session.say("again"), "PORT-OK");
     }),
@@ -460,6 +484,25 @@ const scenarios: Record<
       yield* expect(asked.stopReason === "toolUse", `expected toolUse, got ${asked.stopReason}`);
       yield* session.answerToolCalls("FILE-CONTENT");
       yield* expectDone(yield* session.call({ sessionId: "" }), "PORT-OK");
+    }),
+
+  "answered-elsewhere": (session) =>
+    Effect.gen(function* () {
+      // One conversation, two processes, as a host has that keeps one for each account.
+      yield* expectDone(yield* session.say("one"), "PORT-OK");
+      yield* expectDone(yield* session.say("two", { sessionId: "scenario-other" }), "PORT-OK");
+      yield* expectDone(yield* session.say("three"), "PORT-OK");
+      yield* expectLatestImport(["one", "two", "three"]);
+    }),
+
+  "failed-before-launch": (session) =>
+    Effect.gen(function* () {
+      yield* expectDone(yield* session.say("one"), "PORT-OK");
+      // Fails before it takes the parked process, which stays parked.
+      const failing = { env: { PI_CLAUDE_CLI_ACCOUNTS_FILE: "/missing/accounts.json" } };
+      yield* expectError(yield* session.say("two", failing), "error", "Cannot select Claude login");
+      yield* expectDone(yield* session.say("three"), "PORT-OK");
+      yield* expectLatestImport(["one", "two", "three"]);
     }),
 
   "changed-history": (session) =>

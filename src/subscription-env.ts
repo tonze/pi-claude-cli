@@ -4,6 +4,7 @@
  * `index.ts` runs at pi start uses it as well as every launch.
  */
 
+import { createHash } from "node:crypto";
 import { accountDirectory } from "./account-rules.ts";
 import { providerEnv } from "./provider-env.ts";
 
@@ -60,6 +61,47 @@ export function claudeConfigEnvironment(
     return { CLAUDE_CONFIG_DIR: accountDirectory(env.PI_CLAUDE_CLI_ACCOUNTS_FILE) };
   const directory = env.PI_CLAUDE_CLI_CONFIG_DIR?.trim();
   return directory !== undefined && directory.length > 0 ? { CLAUDE_CONFIG_DIR: directory } : {};
+}
+
+/** The Claude Code one request or probe runs, as a host that keeps its own settings names it (`host.ts`). */
+export interface ClaudeInstallation {
+  /** The executable: a path, or a name on the `PATH` of `environment`. */
+  readonly command: string;
+  /** `CLAUDE_CONFIG_DIR`; undefined is the CLI's default, whatever this process inherited. */
+  readonly configDir: string | undefined;
+  /**
+   * All the CLI inherits, in place of this process's environment, less the variables that would move
+   * it off the subscription.
+   */
+  readonly environment: Readonly<Record<string, string | undefined>>;
+}
+
+/**
+ * How a CLI process gets `own`, the variables a launch sets: over the host's `environment` when it
+ * gave one, else over this process's.
+ */
+export function childEnvironment(
+  environment: ClaudeInstallation["environment"] | undefined,
+  own: Readonly<Record<string, string | undefined>>,
+): { readonly extendEnv: boolean; readonly env: Record<string, string | undefined> } {
+  return environment === undefined
+    ? { extendEnv: true, env: { ...own } }
+    : { extendEnv: false, env: { ...withoutSubscriptionOverrides(environment), ...own } };
+}
+
+/**
+ * What a launch signature keeps of a host's environment, which may hold secrets: equal for equal
+ * variables, in any order. Undefined when the host gave none.
+ */
+export function environmentHash(
+  environment: ClaudeInstallation["environment"] | undefined,
+): string | undefined {
+  if (environment === undefined) return undefined;
+  const variables = Object.keys(environment)
+    .filter((name) => environment[name] !== undefined)
+    .sort()
+    .map((name) => [name, environment[name]]);
+  return createHash("sha256").update(JSON.stringify(variables)).digest("hex");
 }
 
 /** Pin the selection, without retaining credentials or a rules filename that could be reread. */

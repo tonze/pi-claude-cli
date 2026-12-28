@@ -259,6 +259,24 @@ const SCENARIOS: ReadonlyArray<Scenario> = [
       [...episode(), ...count(2), "--distinct", "pid"],
     ],
   ),
+  scenario(
+    "answered-elsewhere",
+    "a process that missed a turn another process answered is replaced, and the history imported",
+    [
+      [...episode("mode=spawn", "spawnReason=noParked"), ...count(2)],
+      [...episode("mode=spawn", "spawnReason=history"), ...count(1)],
+      [...span("ClaudeProcess.retire", "cause=history"), ...count(1)],
+    ],
+  ),
+  scenario(
+    "failed-before-launch",
+    "a message whose call failed before it reached a process is part of the next import",
+    [
+      [...episode("mode=spawn", "spawnReason=history"), ...count(1)],
+      [...episode("mode=turn"), ...count(0)],
+      [...span("ClaudeCli.spawn"), ...count(2)],
+    ],
+  ),
   scenario("changed-prompt", "a changed system prompt retires the process", [
     [...episode("mode=spawn", "spawnReason=signature.prompt"), ...count(1)],
     [...span("ClaudeProcess.retire", "cause=signature"), ...count(1)],
@@ -610,6 +628,25 @@ const SCENARIOS: ReadonlyArray<Scenario> = [
         CLAUDE_CODE_TOTAL_TOKENS_REMINDER: "padded-countdown",
         CLAUDE_CODE_MAX_RETRIES: "10",
         CLAUDE_CODE_RETRY_WATCHDOG: "1",
+      },
+    },
+  ),
+  scenario(
+    "host-entry",
+    "the compiled host entry runs Claude Code on the host's installation and environment alone, and writes no trace",
+    [["--max-count", "0"]],
+    {
+      command: { _tag: "Script", path: "scripts/scenarios/host-entry.ts" },
+      // Everything that would show if the entry read this process's environment.
+      env: {
+        ANTHROPIC_API_KEY: "sk-scenario-must-not-leak",
+        CLAUDE_CODE_OAUTH_TOKEN: "scenario-must-not-leak",
+        SCENARIO_UNRELATED_SECRET: "scenario-must-not-leak",
+        CLAUDE_CONFIG_DIR: "/inherited",
+        PI_CLAUDE_CLI_ACCOUNTS_FILE: "/missing/accounts.json",
+        PI_CLAUDE_CLI_ALLOW_USAGE_CREDITS: "1",
+        PI_CLAUDE_CLI_COMMAND: "missing-claude",
+        PI_CLAUDE_CLI_CONFIG_DIR: "/setting",
       },
     },
   ),

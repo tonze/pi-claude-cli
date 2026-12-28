@@ -9,14 +9,22 @@
 # Requires `pi` on PATH (npm i -g @earendil-works/pi-coding-agent).
 set -euo pipefail
 
-EXT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 STUB_DIR="$(mktemp -d)"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$STUB_DIR" "$WORK_DIR"' EXIT
 
-cp "$EXT_DIR/tests/e2e/claude-stub.cjs" "$STUB_DIR/claude"
+cp "$REPO_DIR/tests/e2e/claude-stub.cjs" "$STUB_DIR/claude"
 chmod +x "$STUB_DIR/claude"
+
+# The extension as pi installs it: with its runtime dependencies only. pi gives
+# it pi's own pi-ai under a few exact import paths; in the checkout, any other
+# path resolves too, to the development dependency, and hides the failure.
+EXT_DIR="$WORK_DIR/extension"
+mkdir -p "$EXT_DIR/node_modules"
+cp -R "$REPO_DIR/index.ts" "$REPO_DIR/package.json" "$REPO_DIR/src" "$EXT_DIR"
+ln -s "$REPO_DIR/node_modules/effect" "$REPO_DIR/node_modules/@effect" "$EXT_DIR/node_modules"
 
 # The provider traces by default; keep this run's records out of the user's
 # own trace directory.

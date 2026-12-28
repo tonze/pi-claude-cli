@@ -14,13 +14,13 @@ flowchart LR
     provider -- "text, thinking, tool calls" --> pi
 ```
 
-A fork of [`agustinsacco/pi-claude-cli`](https://github.com/agustinsacco/pi-claude-cli), rewritten on Effect 4 with one execution path. It borrows ideas from pi's own [`pi-claude-code`](https://github.com/earendil-works/pi-claude-code).
+This project continues Dillon Mulroy's `dmmulroy/pi-claude-cli`, which is no longer public. His version was a rewrite, on Effect 4 and with one execution path, of [`agustinsacco/pi-claude-cli`](https://github.com/agustinsacco/pi-claude-cli), which goes back to Rebecca Chernoff's [`rchern/pi-claude-cli`](https://github.com/rchern/pi-claude-cli). Thank you to Dillon, Agustin and Rebecca for the work this is built on. Some ideas come from pi's own [`pi-claude-code`](https://github.com/earendil-works/pi-claude-code).
 
 ## Quick start
 
 ```bash
 claude auth login                                  # Claude Code 2.1.265 or newer
-pi install git:github.com/dmmulroy/pi-claude-cli
+pi install git:github.com/tonze/pi-claude-cli
 ```
 
 Then run `/model` in pi and pick a model under `pi-claude-cli`.
@@ -91,6 +91,7 @@ The next call continues the same process only when its results are exactly the c
 ```text
 on(model call)
   if the parked process acknowledged exactly this history's prefix
+     and no answer follows that prefix
      and its installation, model, prompt and cwd match
     send only what is new                        # warm
   else
@@ -259,11 +260,36 @@ vp run trace -- stats            # count and duration by span name
 vp run trace -- open             # spans that never ended
 ```
 
+## Using it outside pi's extension loader
+
+`@tonze/pi-claude-cli/host` runs the same provider in another program, such as a Pi Roam plugin. It is one compiled file that loads only Node's own modules. pi does not use it. The package is not on npm and the file is not in git, so build it from a checkout with `vp run build`, which writes `dist/host.mjs` and its types.
+
+```ts
+import { startHostRuntime } from "@tonze/pi-claude-cli/host";
+
+const runtime = startHostRuntime();
+runtime.request(stream, model, context, {
+  sessionId,
+  cwd: "/",
+  installation: {
+    command: "/opt/homebrew/bin/claude",
+    configDir: "/Users/me/.claude-work", // undefined: Claude Code's default
+    environment: { HOME: "/Users/me", USER: "me", PATH: "/usr/bin:/bin" },
+  },
+});
+await stream.result();
+await runtime.retireSession(sessionId); // when the session ends, or a tool call is abandoned
+await runtime.dispose(); // when the host stops: ends every Claude process
+```
+
+The host names the installation on every request. Claude Code gets `environment` and the variables pi-claude-cli sets itself, and nothing else from the host's process. Variables that would move it off the subscription, such as `ANTHROPIC_API_KEY`, are dropped from `environment` too. The `PI_CLAUDE_CLI_*` settings are not read, calls charged to usage credits end with an error, and no traces are written. A request with a different command, directory or environment starts a fresh process. `installedVersion` and `accountModels` ask an installation for its version and its models.
+
 ## Development
 
 ```text
 index.ts                    registers the provider; no Effect, loads the runtime lazily
 src/
+├── host.ts                 the compiled entry for other hosts
 ├── provider-runtime.ts     the boundary with pi: one fiber per call, one terminal event
 ├── episode.ts              one model call: take or launch, stream, hand off, park
 ├── episode-mode.ts         pure choice of turn | handoff | spawn
