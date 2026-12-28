@@ -262,7 +262,7 @@ vp run trace -- open             # spans that never ended
 
 ## Using it outside pi's extension loader
 
-`@tonze/pi-claude-cli/host` runs the same provider in another program, such as a Pi Roam plugin. It is one compiled file that loads only Node's own modules. pi does not use it. The package is not on npm and the file is not in git, so build it from a checkout with `vp run build`, which writes `dist/host.mjs` and its types.
+`@tonze/pi-claude-cli/host` runs the same provider in another program, such as a Pi Roam plugin. It is one compiled file that loads only Node's own modules. pi does not use it. The package is not on npm and the file is not in git. Each [release](https://github.com/tonze/pi-claude-cli/releases) has a package with it to install by URL. In a checkout, `vp run build` writes `dist/host.mjs` and its types.
 
 ```ts
 import { startHostRuntime } from "@tonze/pi-claude-cli/host";
