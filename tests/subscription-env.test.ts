@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import { defaultCliAuthStatusFile } from "../src/cli-auth";
 import {
+  childEnvironment,
   claudeCommand,
   claudeConfigEnvironment,
   claudeInstallationKey,
+  environmentHash,
 } from "../src/subscription-env";
 
 describe("the Claude Code installation", () => {
@@ -29,5 +31,25 @@ describe("the Claude Code installation", () => {
     expect(defaultCliAuthStatusFile({ ...state, PI_CLAUDE_CLI_COMMAND: "/opt/claude" })).not.toBe(
       other,
     );
+  });
+});
+
+describe("a host's environment", () => {
+  it("replaces this process's, under what the launch sets and removes", () => {
+    const own = { CLAUDE_CONFIG_DIR: undefined, DISABLE_COMPACT: "1" };
+    expect(childEnvironment(undefined, own)).toEqual({ extendEnv: true, env: own });
+    const child = childEnvironment(
+      { PATH: "/bin", CLAUDE_CONFIG_DIR: "/other", DISABLE_COMPACT: "0" },
+      own,
+    );
+    expect(child).toEqual({ extendEnv: false, env: { PATH: "/bin", ...own } });
+  });
+
+  it("is told apart by its variables, not by their order", () => {
+    const hash = environmentHash({ PATH: "/bin", HOME: "/home/a" });
+    expect(environmentHash({ HOME: "/home/a", LANG: undefined, PATH: "/bin" })).toBe(hash);
+    expect(environmentHash({ HOME: "/home/b", PATH: "/bin" })).not.toBe(hash);
+    expect(environmentHash({})).toBeDefined();
+    expect(environmentHash(undefined)).toBeUndefined();
   });
 });

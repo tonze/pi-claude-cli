@@ -259,11 +259,34 @@ vp run trace -- stats            # count and duration by span name
 vp run trace -- open             # spans that never ended
 ```
 
+## Using it outside pi's extension loader
+
+`@saccolabs/pi-claude-cli/host` runs the same provider in another program, such as a Pi Roam plugin. It is one compiled file that loads only Node's own modules. pi does not use it. The package is not on npm and the file is not in git, so build it from a checkout with `vp run build`, which writes `dist/host.mjs` and its types.
+
+```ts
+import { startHostRuntime } from "@saccolabs/pi-claude-cli/host";
+
+const runtime = startHostRuntime();
+runtime.request(stream, model, context, {
+  sessionId,
+  cwd: "/",
+  installation: {
+    command: "/opt/homebrew/bin/claude",
+    configDir: "/Users/me/.claude-work", // undefined: Claude Code's default
+    environment: { HOME: "/Users/me", USER: "me", PATH: "/usr/bin:/bin" },
+  },
+});
+await runtime.dispose(); // ends its Claude processes
+```
+
+The host names the installation on every request. Claude Code gets `environment` and the variables pi-claude-cli sets itself, and nothing else from the host's process. The `PI_CLAUDE_CLI_*` settings are not read, calls charged to usage credits end with an error, and no traces are written. A request with a different command, directory or environment starts a fresh process. `installedVersion` and `accountModels` ask an installation for its version and its models.
+
 ## Development
 
 ```text
 index.ts                    registers the provider; no Effect, loads the runtime lazily
 src/
+├── host.ts                 the compiled entry for other hosts
 ├── provider-runtime.ts     the boundary with pi: one fiber per call, one terminal event
 ├── episode.ts              one model call: take or launch, stream, hand off, park
 ├── episode-mode.ts         pure choice of turn | handoff | spawn

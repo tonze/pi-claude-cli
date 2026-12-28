@@ -614,6 +614,25 @@ const SCENARIOS: ReadonlyArray<Scenario> = [
     },
   ),
   scenario(
+    "host-entry",
+    "the compiled host entry runs Claude Code on the host's installation and environment alone, and writes no trace",
+    [["--max-count", "0"]],
+    {
+      command: { _tag: "Script", path: "scripts/scenarios/host-entry.ts" },
+      // Everything that would show if the entry read this process's environment.
+      env: {
+        ANTHROPIC_API_KEY: "sk-scenario-must-not-leak",
+        CLAUDE_CODE_OAUTH_TOKEN: "scenario-must-not-leak",
+        SCENARIO_UNRELATED_SECRET: "scenario-must-not-leak",
+        CLAUDE_CONFIG_DIR: "/inherited",
+        PI_CLAUDE_CLI_ACCOUNTS_FILE: "/missing/accounts.json",
+        PI_CLAUDE_CLI_ALLOW_USAGE_CREDITS: "1",
+        PI_CLAUDE_CLI_COMMAND: "missing-claude",
+        PI_CLAUDE_CLI_CONFIG_DIR: "/setting",
+      },
+    },
+  ),
+  scenario(
     "launch-flags",
     "the launch keeps host guards and account selection and never uses --bare",
     [[...span("ClaudeCli.spawn"), ...count(1)]],

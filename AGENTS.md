@@ -45,6 +45,7 @@ node scripts/scenarios.ts --keep warm-turn    # one scenario; keeps its trace fi
 - `src/provider-runtime.ts`: the `ManagedRuntime`, one per extension instance, and the boundary with pi. An episode is one fiber; pi's abort signal interrupts it; its single exit becomes exactly one of `done`, `error`, `aborted`.
 - `src/episode.ts`: one pi model call. Take or launch a process, stream, hand tool calls to pi, park or retire.
 - `src/episode-mode.ts`: pure decision between `spawn`, `turn` and `handoff`, and the launch signature.
+- `src/host.ts`: the entry for hosts other than pi's extension loader, such as a Pi Roam plugin; no Effect types. `vp run build` compiles it to `dist/host.mjs` (`pack` in `vite.config.ts`), exported as `@saccolabs/pi-claude-cli/host`. Every request and probe names a `ClaudeInstallation`: command, configuration directory and the whole environment the CLI inherits. With one, no provider setting is read, no variable of this process reaches the CLI, usage credits are refused and no trace is written; without one, nothing differs from pi's use. pi never loads this file or `dist/`. Scenario `host-entry` runs the compiled file.
 - `src/claude-process-pool.ts`: launches processes and parks one per pi session. Its scope is the parent of every process scope.
 - `src/claude-process.ts`: one CLI process and everything it owns, in one scope. The stdout reader answers permission and MCP requests whether or not an episode is attached. `retire` closes the scope.
 - `src/claude-cli.ts`: launch flags and environment, over Effect's Node `ChildProcessSpawner`. Replaces Claude Code's prompt, disables native tools and session persistence, preserves explicit host guards and OAuth. Never use `--bare`.
@@ -84,6 +85,7 @@ node scripts/scenarios.ts --keep warm-turn    # one scenario; keeps its trace fi
 - Layers never fail. A failed layer build is remembered for the life of the runtime; record the failure in the service and report it per episode instead.
 - Never await a `retire` on a path that ends pi's stream; use `pool.retireInBackground`.
 - The package is an ES module and local TypeScript is imported with `.ts` specifiers, so `node scripts/x.ts` runs under Node's type stripping (Node 22.18+). That rules out enums, namespaces and parameter properties.
+- In what pi loads, import pi-ai at runtime only as `@earendil-works/pi-ai`, `/compat` or `/providers/all`. pi gives extensions its own pi-ai under a few exact paths, and an installed extension has no other; the checkout does, so only `test:e2e` shows the failure.
 - Import `@effect/platform-node-shared` by narrow entrypoint, never its barrel.
 - No `any` outside `tests/`; lint enforces it. Decode unknown input with `Schema` at the boundary and use pi's own types (`Message`, `Tool`, `Model<Api>`) inside.
 - Windows is not supported; do not add code for it.

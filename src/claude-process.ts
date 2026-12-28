@@ -67,6 +67,7 @@ import type { CliReplayFrame } from "./pi-context.ts";
 import type { RelayMode } from "./provider-config.ts";
 import { recordSpanEvent } from "./tracing.ts";
 import type { SystemInjection } from "./relay-rewrite.ts";
+import type { ClaudeInstallation } from "./subscription-env.ts";
 import { type RelayRequestRecord, startTurnRelay, type TurnRelay } from "./turn-relay.ts";
 import { type TokenUsage, ZERO_TOKEN_USAGE } from "./usage.ts";
 
@@ -125,6 +126,8 @@ export interface ClaudeProcessLaunch {
   readonly thinking: CliThinking;
   /** What a later call must match to reuse the process. */
   readonly signature: LaunchSignature;
+  /** All the CLI inherits; this process's environment when undefined. */
+  readonly environment: ClaudeInstallation["environment"] | undefined;
   /** True holds a tool call open for pi; false denies it so the turn can be interrupted. */
   readonly allowHandoff: boolean;
   /** pi's tools at launch, as the in-band MCP server lists them. */
@@ -398,7 +401,7 @@ const startClaudeProcess = Effect.fnUntraced(function* (
     );
 
   const { handle, version } = yield* cli.spawn({
-    installation: launch.signature,
+    installation: { ...launch.signature, environment: launch.environment },
     cliSessionId: launch.cliSessionId,
     modelId: launch.modelId,
     systemPromptFile: launch.systemPromptFile,

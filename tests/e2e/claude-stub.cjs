@@ -42,6 +42,10 @@
  *   CLAUDE_STUB_ARGV_FILE   append this process's argv as a JSON line
  *   CLAUDE_STUB_ENV_FILE    write what this process sees of the environment
  *                           the provider controls
+ *   CLAUDE_STUB_LAUNCHES_FILE  append this process's arguments, the names of
+ *                           all its environment variables and its
+ *                           CLAUDE_CONFIG_DIR as a JSON line; also for
+ *                           --version and auth status
  *   CLAUDE_STUB_TOOLS_FILE  append the tool names the MCP server listed
  *   CLAUDE_STUB_PID_FILE    write this process's pid once a turn starts
  *   CLAUDE_STUB_MODELS      JSON for `models` in the `initialize` response
@@ -66,6 +70,17 @@
 const fs = require("node:fs");
 
 const args = process.argv.slice(2);
+
+if (process.env.CLAUDE_STUB_LAUNCHES_FILE) {
+  fs.appendFileSync(
+    process.env.CLAUDE_STUB_LAUNCHES_FILE,
+    JSON.stringify({
+      args,
+      names: Object.keys(process.env),
+      configDir: process.env.CLAUDE_CONFIG_DIR ?? null,
+    }) + "\n",
+  );
+}
 
 if (args.includes("--version")) {
   console.log("9.9.9 (Claude Code stub)");

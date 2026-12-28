@@ -67,7 +67,11 @@ import {
   usageCreditsChargeMessage,
 } from "./usage-credits.ts";
 import { requestEnvironment } from "./provider-env.ts";
-import { installationSnapshot } from "./subscription-env.ts";
+import {
+  type ClaudeInstallation,
+  environmentHash,
+  installationSnapshot,
+} from "./subscription-env.ts";
 import {
   addTokenUsage,
   maxTokenUsage,
@@ -94,6 +98,8 @@ const takesMidConversationSystemMessages = (model: Model<Api>): boolean => {
 export type EpisodeOptions = SimpleStreamOptions & {
   /** Working directory of the CLI process; pi's own when absent. */
   readonly cwd?: string;
+  /** The installation of a host that keeps its own settings: no provider setting is read then. */
+  readonly installation?: ClaudeInstallation;
 };
 
 /** One pi model call. */
@@ -186,13 +192,19 @@ export const runEpisode = Effect.fn("episode", { root: true })(function* (input:
     options.timeoutMs !== undefined && options.timeoutMs > 0
       ? Duration.millis(options.timeoutMs)
       : config.inactivityTimeout;
-  const env = requestEnvironment(options.env);
-  const installation = installationSnapshot(env);
+  const env = options.installation === undefined ? requestEnvironment(options.env) : {};
+  const pinned = installationSnapshot(env);
+  const installation = options.installation ?? {
+    command: pinned.PI_CLAUDE_CLI_COMMAND,
+    configDir: pinned.CLAUDE_CONFIG_DIR,
+    environment: undefined,
+  };
   const allowUsageCredits = usageCreditsAllowed(env);
   const tools = mcpToolDefinitions(request.tools);
   const signature: LaunchSignature = {
-    command: installation.PI_CLAUDE_CLI_COMMAND,
-    configDir: installation.CLAUDE_CONFIG_DIR,
+    command: installation.command,
+    configDir: installation.configDir,
+    environmentHash: environmentHash(installation.environment),
     model: model.id,
     prompt: request.systemPrompt,
     cwd,
@@ -253,6 +265,7 @@ export const runEpisode = Effect.fn("episode", { root: true })(function* (input:
         cwd,
         thinking,
         signature,
+        environment: installation.environment,
         allowHandoff,
         tools,
         traceRawWire: config.traceWireDetail === "raw",

@@ -29,10 +29,16 @@ import { CliRequirementError, CliSpawnError } from "./errors.ts";
 import { INBAND_MCP_CONFIG_JSON } from "./mcp-inband.ts";
 import { nodeChildProcessSpawnerLayer } from "./node-platform.ts";
 import { ProviderConfig, providerConfigLayer } from "./provider-config.ts";
-import { SUBSCRIPTION_OVERRIDE_ENV_VARS } from "./subscription-env.ts";
+import {
+  childEnvironment,
+  type ClaudeInstallation,
+  environmentHash,
+  SUBSCRIPTION_OVERRIDE_ENV_VARS,
+} from "./subscription-env.ts";
 import type { LaunchSignature } from "./episode-mode.ts";
 
-type Installation = Pick<LaunchSignature, "command" | "configDir">;
+type Installation = Pick<LaunchSignature, "command" | "configDir"> &
+  Partial<Pick<ClaudeInstallation, "environment">>;
 import { type CliThinking, thinkingSpawnArgs } from "./thinking-config.ts";
 
 /** How long `claude --version` and `claude auth status` may take. */
@@ -204,11 +210,10 @@ export const makeClaudeCli = Effect.gen(function* () {
     spawner
       .string(
         ChildProcess.make(installation.command, args, {
-          extendEnv: true,
-          env: {
+          ...childEnvironment(installation.environment, {
             ...Object.fromEntries(SUBSCRIPTION_OVERRIDE_ENV_VARS.map((name) => [name, undefined])),
             CLAUDE_CONFIG_DIR: installation.configDir,
-          },
+          }),
           stdin: "ignore",
           detached: false,
           killSignal: "SIGKILL",
@@ -261,7 +266,12 @@ export const makeClaudeCli = Effect.gen(function* () {
   return ClaudeCli.of({
     spawn: Effect.fn("ClaudeCli.spawn")(function* (launch: ClaudeCliLaunch) {
       const { installation } = launch;
-      const key = JSON.stringify([installation.command, installation.configDir]);
+      // A command name is looked up on the environment's PATH.
+      const key = JSON.stringify([
+        installation.command,
+        installation.configDir,
+        environmentHash(installation.environment),
+      ]);
       const version = yield* supportedVersion(installation, key);
       if (config.restrictedMode)
         return yield* new CliRequirementError({
@@ -279,8 +289,7 @@ export const makeClaudeCli = Effect.gen(function* () {
         .spawn(
           ChildProcess.make(installation.command, args, {
             cwd: launch.cwd,
-            extendEnv: true,
-            env: {
+            ...childEnvironment(installation.environment, {
               ...launchEnvironment(config.mcpToolTimeoutMillis),
               CLAUDE_CONFIG_DIR: installation.configDir,
               // The provider's own relay, never an inherited override.
@@ -288,7 +297,7 @@ export const makeClaudeCli = Effect.gen(function* () {
                 onNone: () => ({}),
                 onSome: (url) => ({ ANTHROPIC_BASE_URL: url }),
               }),
-            },
+            }),
             stdin: launch.stdin,
             // Same process group as pi, so Ctrl-C in `pi -p` reaches the CLI.
             // A CLI in a group of its own survives that Ctrl-C with its model
